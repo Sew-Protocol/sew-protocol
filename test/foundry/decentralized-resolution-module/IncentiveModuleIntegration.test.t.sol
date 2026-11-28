@@ -222,12 +222,17 @@ contract IncentiveModuleIntegrationTest is Test, KlerosHandoffFixture {
         vm.prank(user1);
         escrow.raiseDispute(workflowId);
 
-        // Verify onDisputeOpened was called by checking if escrow fee was recorded
-        // Note: We can't directly verify the hook was called, but we can verify side effects
-        // In a real scenario, the incentive module would record the fee
+        // Module rotation is blocked while this dispute is active. Resolve it
+        // through the normal escrow lifecycle before switching to V2.
+        (address firstResolver,) = resolutionModule.getDisputeResolver(workflowId, address(escrow), '');
+        vm.prank(firstResolver);
+        escrow.releaseAsDisputeResolver(workflowId, bytes32('v1'));
+        (bool settlementPending,, uint256 appealDeadline,) = escrow.pendingSettlements(workflowId);
+        assertTrue(settlementPending, 'resolver decision should await the appeal window');
+        vm.warp(appealDeadline + 1);
+        escrow.executePendingSettlement(workflowId);
 
-        // For V2, we can check if the dispute was tracked
-        // Switch to V2
+        // A terminal dispute no longer pins the V1 incentive module.
         vm.prank(timelock);
         resolutionModule.setIncentiveModule(address(incentiveModuleV2));
 
@@ -254,7 +259,7 @@ contract IncentiveModuleIntegrationTest is Test, KlerosHandoffFixture {
 
         // Verify dispute was opened (check resolution module state)
         (address currentResolver, uint8 currentRound) = resolutionModule.getDisputeResolver(
-            workflowId,
+            workflowId2,
             address(escrow),
             ''
         );

@@ -485,10 +485,15 @@ contract SlashingModuleInvariantsTest is Test {
         vm.prank(resolver1);
         stakingModule.stakeWithMix(10000e6, 0);
 
-        // Try to slash for reversal
+        // Disabled reversal slashing creates no slash record and returns the
+        // zero sentinel; it does not revert or count as a penalty.
         vm.prank(resolutionModule);
-        vm.expectRevert();
-        slashingModule.slashForReversal(1, address(this), resolver1, 0);
+        uint256 slashId = slashingModule.slashForReversal(1, address(this), resolver1, 0);
+        assertEq(slashId, 0, 'disabled reversal slashing must return the no-record sentinel');
+        assertEq(slashingModule.reversalSlashByRound(address(this), 1, 0), 0);
+        ISlashingModule.SlashEvent memory noSlash = slashingModule.getSlashEvent(1);
+        assertEq(noSlash.slashId, 0);
+        assertEq(noSlash.escrowContract, address(0));
     }
 
     /**
