@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.37;
 
-import '../interfaces/IPaymentCalculationLibrary.sol';
-import '../../../../packages/sew-core/contracts/shared/interfaces/IIncentiveModule.sol';
-import '@openzeppelin/contracts/access/AccessControl.sol';
-import '@openzeppelin/contracts/utils/ReentrancyGuard.sol';
-import '@openzeppelin/contracts/token/ERC20/IERC20.sol';
-import '@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol';
-import '../../../../packages/sew-core/contracts/governance/SlowLaneQueueActivate.sol';
-import '../../../../packages/sew-core/contracts/types/EscrowTypes.sol'; // For ArrayLengthMismatch error
+import "../interfaces/IPaymentCalculationLibrary.sol";
+import "../../../../packages/sew-core/contracts/shared/interfaces/IIncentiveModule.sol";
+import "@openzeppelin/contracts/access/AccessControl.sol";
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "../../../../packages/sew-core/contracts/governance/SlowLaneQueueActivate.sol";
+import "../../../../packages/sew-core/contracts/types/EscrowTypes.sol"; // For ArrayLengthMismatch error
+
+interface IResolutionModuleObligationCount {
+    function activeDisputeCount() external view returns (uint256);
+}
 
 // Custom errors for gas efficiency
 error BalanceMismatch(uint256 expected, uint256 actual);
@@ -50,6 +54,8 @@ error InvalidWeight(uint8 level, uint256 weight);
 error InvalidPayoutToken(address expected, address actual);
 error MissingPaymentPolicySnapshot(address escrowContract, uint256 workflowId);
 error PaymentLibraryCodeChanged(address paymentLibrary, bytes32 expectedCodeHash, bytes32 actualCodeHash);
+error ResolutionModuleHasActiveDisputes(address resolutionModule, uint256 activeDisputeCount);
+error ResolutionModuleObligationsUnavailable(address resolutionModule);
 
 /**
  * @title ResolverIncentiveModule
@@ -61,16 +67,11 @@ error PaymentLibraryCodeChanged(address paymentLibrary, bytes32 expectedCodeHash
  *      - UUPS upgradeable for rapid iteration and bug fixes
  *      - Implements IIncentiveModule for compatibility with DecentralizedResolutionModule
  */
-contract ResolverIncentiveModule is
-    IIncentiveModule,
-    AccessControl,
-    ReentrancyGuard,
-    SlowLaneQueueActivate
-{
+contract ResolverIncentiveModule is IIncentiveModule, AccessControl, ReentrancyGuard, SlowLaneQueueActivate {
     using SafeERC20 for IERC20;
 
     // ============ Role Constants ============
-    bytes32 public constant ROLE_TIMELOCK = keccak256('ROLE_TIMELOCK');
+    bytes32 public constant ROLE_TIMELOCK = keccak256("ROLE_TIMELOCK");
 
     // ============ Constants ============
     uint256 public constant BASIS_POINTS_DENOMINATOR = 10000;
@@ -122,6 +123,7 @@ contract ResolverIncentiveModule is
     mapping(address => mapping(uint256 => mapping(address => bool))) public resolverRecorded; // escrowContract => workflowId => resolver => recorded
     // HIGH-2: Track when fees were recorded to detect stale recordings
     mapping(address => mapping(uint256 => uint256)) public feeRecordedTimestamp; // escrowContract => workflowId => timestamp when fee was recorded
+
     /// @notice Per-escrow rate limiting and tracking
     struct EscrowRateLimit {
         uint256 disputesToday; // Disputes recorded in current window
@@ -136,12 +138,7 @@ contract ResolverIncentiveModule is
 
     // ============ Events ============
 
-    event ResolverRecorded(
-        uint256 indexed workflowId,
-        address indexed resolver,
-        uint8 level,
-        uint256 timestamp
-    );
+    event ResolverRecorded(uint256 indexed workflowId, address indexed resolver, uint8 level, uint256 timestamp);
 
     event EscrowFeeRecorded(uint256 indexed workflowId, address indexed token, uint256 amount);
 
@@ -162,10 +159,7 @@ contract ResolverIncentiveModule is
     event PaymentLibraryRolledBack(address indexed previousLibrary);
 
     event PaymentLibrarySwappedInstant(
-        address indexed oldLibrary,
-        address indexed newLibrary,
-        address indexed swappedBy,
-        uint256 timestamp
+        address indexed oldLibrary, address indexed newLibrary, address indexed swappedBy, uint256 timestamp
     );
 
     event ZeroPaymentSkipped(uint256 indexed workflowId, address indexed resolver);
@@ -181,35 +175,19 @@ contract ResolverIncentiveModule is
     event EscrowContractRegistered(address indexed escrowContract);
     event EscrowContractUnregistered(address indexed escrowContract);
 
-    event PaymentsCalculated(
-        uint256 indexed workflowId,
-        address indexed token,
-        uint256 totalResolverShare
-    );
+    event PaymentsCalculated(uint256 indexed workflowId, address indexed token, uint256 totalResolverShare);
 
     event PaymentClaimed(uint256 indexed workflowId, address indexed resolver, uint256 amount);
 
     event PaymentClaimFailed(uint256 indexed workflowId, address indexed resolver, string reason);
     event BalanceMismatchDetected(
-        uint256 indexed workflowId,
-        address indexed token,
-        uint256 expectedBalance,
-        uint256 actualBalance
+        uint256 indexed workflowId, address indexed token, uint256 expectedBalance, uint256 actualBalance
     );
     /// @notice Transfer validation events
     event FeeRecordingCleared(uint256 indexed workflowId, string reason);
-    event StaleFeeRecordingDetected(
-        uint256 indexed workflowId,
-        uint256 recordedAt,
-        uint256 currentTime
-    );
+    event StaleFeeRecordingDetected(uint256 indexed workflowId, uint256 recordedAt, uint256 currentTime);
     /// @notice Rate limiting events
-    event EscrowRateLimitExceededEvent(
-        address indexed escrow,
-        string limitType,
-        uint256 current,
-        uint256 limit
-    );
+    event EscrowRateLimitExceededEvent(address indexed escrow, string limitType, uint256 current, uint256 limit);
     event EscrowPausedEvent(address indexed escrow, address indexed by);
     event EscrowUnpausedEvent(address indexed escrow, address indexed by);
     event EscrowRateLimitReset(address indexed escrow, uint256 newWindowStart);
@@ -255,7 +233,16 @@ contract ResolverIncentiveModule is
     event ResolutionModuleSet(address indexed oldModule, address indexed newModule);
 
     function setResolutionModule(address addr) external onlyRole(ROLE_TIMELOCK) {
-        if (addr == address(0)) revert ZeroAddressField('resolutionModule');
+        if (addr == address(0)) revert ZeroAddressField("resolutionModule");
+        address oldModule = resolutionModule;
+        if (oldModule != address(0) && oldModule != addr) {
+            (bool success, bytes memory returnData) = oldModule.staticcall(
+                abi.encodeWithSelector(IResolutionModuleObligationCount.activeDisputeCount.selector)
+            );
+            if (!success || returnData.length != 32) revert ResolutionModuleObligationsUnavailable(oldModule);
+            uint256 active = abi.decode(returnData, (uint256));
+            if (active != 0) revert ResolutionModuleHasActiveDisputes(oldModule, active);
+        }
         emit ResolutionModuleSet(resolutionModule, addr);
         resolutionModule = addr;
     }
@@ -301,12 +288,10 @@ contract ResolverIncentiveModule is
      * @param level Escalation level (0 = standard, 1 = senior, 2 = external)
      * @dev Called by escrow contract or resolution module when resolver is assigned or escalated
      */
-    function recordResolver(
-        uint256 workflowId,
-        address escrowContract,
-        address resolver,
-        uint8 level
-    ) external onlyResolutionModule {
+    function recordResolver(uint256 workflowId, address escrowContract, address resolver, uint8 level)
+        external
+        onlyResolutionModule
+    {
         _recordResolver(workflowId, escrowContract, resolver, level);
     }
 
@@ -335,10 +320,8 @@ contract ResolverIncentiveModule is
         }
 
         // Record new resolver
-        resolvers.push(
-            ResolverRecord({resolver: resolver, level: level, timestamp: block.timestamp})
-        );
-        
+        resolvers.push(ResolverRecord({resolver: resolver, level: level, timestamp: block.timestamp}));
+
         // Mark resolver as recorded
         resolverRecorded[escrowContract][workflowId][resolver] = true;
 
@@ -365,22 +348,20 @@ contract ResolverIncentiveModule is
      *      If tokens are not transferred, onDisputeResolved() will fail with
      *      InsufficientBalanceForFees error.
      */
-    function recordEscrowFee(
-        uint256 workflowId,
-        address escrowContract,
-        address token,
-        uint256 amount
-    ) external onlyEscrowContractFor(escrowContract) {
+    function recordEscrowFee(uint256 workflowId, address escrowContract, address token, uint256 amount)
+        external
+        onlyEscrowContractFor(escrowContract)
+    {
         _recordEscrowFee(workflowId, escrowContract, token, amount);
     }
 
     function _recordEscrowFee(uint256 workflowId, address escrowContract, address token, uint256 amount) internal {
         if (token == address(0)) revert ZeroToken();
         if (amount == 0) revert ZeroAmount();
-        
+
         // Check and update rate limits
         _checkAndUpdateRateLimits(escrowContract, 1, amount);
-        
+
         // MED-1: Prevent duplicate escrow fee recording
         if (disputeEscrowFees[escrowContract][workflowId] != 0) {
             revert EscrowFeeAlreadyRecorded(workflowId);
@@ -388,10 +369,10 @@ contract ResolverIncentiveModule is
 
         // CRIT-FIX: Enforce single payout token per dispute
         _enforceSinglePayoutToken(escrowContract, workflowId, token);
-        
+
         disputeEscrowFees[escrowContract][workflowId] = amount;
         disputeExpectedTokenBalance[escrowContract][workflowId] += amount;
-        
+
         feeRecordedTimestamp[escrowContract][workflowId] = block.timestamp;
 
         emit EscrowFeeRecorded(workflowId, token, amount);
@@ -404,12 +385,10 @@ contract ResolverIncentiveModule is
      * @param amount Fee amount
      * @dev Called by escrow contract when dispute is escalated
      */
-    function recordEscalationFee(
-        uint256 workflowId,
-        address escrowContract,
-        address token,
-        uint256 amount
-    ) external onlyEscrowContractFor(escrowContract) {
+    function recordEscalationFee(uint256 workflowId, address escrowContract, address token, uint256 amount)
+        external
+        onlyEscrowContractFor(escrowContract)
+    {
         _recordEscalationFee(workflowId, escrowContract, token, amount);
     }
 
@@ -440,7 +419,7 @@ contract ResolverIncentiveModule is
         if (feeRecordedTimestamp[escrowContract][workflowId] == 0) {
             feeRecordedTimestamp[escrowContract][workflowId] = block.timestamp;
         }
-        
+
         emit EscalationFeeRecorded(workflowId, token, amount);
     }
 
@@ -468,12 +447,11 @@ contract ResolverIncentiveModule is
      * @param resolver Address of assigned resolver
      * @param level Current round/level
      */
-    function onResolverAssigned(
-        uint256 workflowId,
-        address escrowContract,
-        address resolver,
-        uint8 level
-    ) external override onlyResolutionModule {
+    function onResolverAssigned(uint256 workflowId, address escrowContract, address resolver, uint8 level)
+        external
+        override
+        onlyResolutionModule
+    {
         _recordResolver(workflowId, escrowContract, resolver, level);
     }
 
@@ -481,53 +459,52 @@ contract ResolverIncentiveModule is
      * @notice Called when a resolver submits a decision (IIncentiveModule interface)
      * @dev V1 doesn't track individual decisions, but can be extended
      */
-        function onDecisionSubmitted(
-            uint256 workflowId,
-            address escrowContract,
-            address resolver,
-            uint8 round,
-            ResolutionOutcome decision,
-            uint256 responseTime
-        ) external override onlyResolutionModule {
-            // V1 doesn't need to track individual decisions
-            // This hook is for V2+ appeal bond logic
-        }
-    
-        /**
-         * @notice Called when a dispute is escalated (IIncentiveModule interface)
-         * @dev V1 tracks escalation fees separately
-         */
-        function onEscalated(
-            uint256 workflowId,
-            address escrowContract,
-            uint8 fromRound,
-            uint8 toRound,
-            address escalatedBy
-        ) external override onlyEscrowContractFor(escrowContract) {
-            // V1 tracks escalation fees via recordEscalationFee
-            // This hook is for V2+ appeal bond logic
-        }
-    
-        /**
-         * @notice Called when a dispute is finalized (IIncentiveModule interface)
-         * @dev V1 can trigger payment distribution if not already done
-         */
-    
-        /**
-         * @notice Called when a resolver times out (IIncentiveModule interface)
-         * @dev V1 doesn't track timeouts in incentive module
-         */
-        function onResolverTimeout(
-            uint256 workflowId,
-            address escrowContract,
-            address resolver,
-            uint8 round,
-            uint8 timeoutType
+    function onDecisionSubmitted(
+        uint256 workflowId,
+        address escrowContract,
+        address resolver,
+        uint8 round,
+        ResolutionOutcome decision,
+        uint256 responseTime
     ) external override onlyResolutionModule {
-            // V1 doesn't track timeouts in incentive module
-            // This hook is for V2+ appeal bond logic
-        }
-    
+        // V1 doesn't need to track individual decisions
+        // This hook is for V2+ appeal bond logic
+    }
+
+    /**
+     * @notice Called when a dispute is escalated (IIncentiveModule interface)
+     * @dev V1 tracks escalation fees separately
+     */
+    function onEscalated(
+        uint256 workflowId,
+        address escrowContract,
+        uint8 fromRound,
+        uint8 toRound,
+        address escalatedBy
+    ) external override onlyEscrowContractFor(escrowContract) {
+        // V1 tracks escalation fees via recordEscalationFee
+        // This hook is for V2+ appeal bond logic
+    }
+
+    /**
+     * @notice Called when a dispute is finalized (IIncentiveModule interface)
+     * @dev V1 can trigger payment distribution if not already done
+     */
+
+    /**
+     * @notice Called when a resolver times out (IIncentiveModule interface)
+     * @dev V1 doesn't track timeouts in incentive module
+     */
+    function onResolverTimeout(
+        uint256 workflowId,
+        address escrowContract,
+        address resolver,
+        uint8 round,
+        uint8 timeoutType
+    ) external override onlyResolutionModule {
+        // V1 doesn't track timeouts in incentive module
+        // This hook is for V2+ appeal bond logic
+    }
 
     /**
      * @notice Calculate and distribute resolver payments for a finalized dispute (IIncentiveModule interface)
@@ -541,7 +518,12 @@ contract ResolverIncentiveModule is
         address escrowContract,
         address token,
         uint256 /* totalFees */
-    ) external virtual override onlyEscrowContractFor(escrowContract) {
+    )
+        external
+        virtual
+        override
+        onlyEscrowContractFor(escrowContract)
+    {
         // Delegate to onDisputeResolved for backward compatibility
         // Note: totalFees parameter is ignored as fees are already recorded via recordEscrowFee/recordEscalationFee
         onDisputeResolved(workflowId, escrowContract, token);
@@ -559,11 +541,11 @@ contract ResolverIncentiveModule is
      *      validates that actual balance >= expected balance. If tokens are not transferred, this will
      *      fail with InsufficientBalanceForFees error.
      */
-    function onDisputeResolved(
-        uint256 workflowId,
-        address escrowContract,
-        address token
-    ) public nonReentrant onlyEscrowContractFor(escrowContract) {
+    function onDisputeResolved(uint256 workflowId, address escrowContract, address token)
+        public
+        nonReentrant
+        onlyEscrowContractFor(escrowContract)
+    {
         if (token == address(0)) revert ZeroToken();
         if (paymentsCalculated[escrowContract][workflowId]) revert PaymentsAlreadyCalculated(workflowId);
 
@@ -596,13 +578,13 @@ contract ResolverIncentiveModule is
         IERC20 tokenContract = IERC20(token);
         uint256 contractBalance = tokenContract.balanceOf(address(this));
         uint256 expectedBalance = disputeExpectedTokenBalance[escrowContract][workflowId];
-        
+
         // Check that balance is sufficient for recorded fees
         if (contractBalance < totalRecordedFees) {
             // Emit detailed error for debugging transfer issues
             revert InsufficientBalanceForFees(totalRecordedFees, contractBalance);
         }
-        
+
         // Check that balance matches expected (with tolerance for rounding/errors)
         // Allow small tolerance (0.01% = 1 basis point) for rounding errors
         uint256 tolerance = (expectedBalance * BALANCE_TOLERANCE_BPS) / BASIS_POINTS_DENOMINATOR;
@@ -612,7 +594,7 @@ contract ResolverIncentiveModule is
             emit BalanceMismatchDetected(workflowId, token, expectedBalance, contractBalance);
             // Continue but use recorded fees for calculation, not inflated balance
         }
-        
+
         // Clear expected balance tracking after validation
         delete disputeExpectedTokenBalance[escrowContract][workflowId];
 
@@ -671,8 +653,8 @@ contract ResolverIncentiveModule is
         // Only apply this check when there are multiple resolvers
         // When there's only one resolver, they should legitimately get 100% of the share
         if (output.resolvers.length > 1) {
-            uint256 maxSinglePayment = (output.totalResolverShare * MAX_SINGLE_PAYMENT_PERCENTAGE) /
-                BASIS_POINTS_DENOMINATOR;
+            uint256 maxSinglePayment =
+                (output.totalResolverShare * MAX_SINGLE_PAYMENT_PERCENTAGE) / BASIS_POINTS_DENOMINATOR;
             for (uint256 i = 0; i < output.payments.length; i++) {
                 if (output.payments[i] > maxSinglePayment) {
                     revert PaymentExceedsMaximumAllowed(output.payments[i], maxSinglePayment);
@@ -700,7 +682,7 @@ contract ResolverIncentiveModule is
         // Mark as calculated (allows resolvers to claim)
         paymentsCalculated[escrowContract][workflowId] = true;
         disputePaymentsDistributed[escrowContract][workflowId] = true; // For backward compatibility
-        
+
         // CRIT-2/CRIT-3: Clear fee tracking after successful payment calculation
         // Note: Keep fees in storage for view functions, but clear expected balance (already cleared above)
         // Consider clearing fees if needed, but keeping them for historical queries might be useful
@@ -760,16 +742,17 @@ contract ResolverIncentiveModule is
      * @return output Payment calculation results
      * @dev Detects library version and calls appropriate function
      */
-    function calculatePaymentsWithVersion(
-        address paymentLibrary,
-        PaymentInput memory input
-    ) internal view returns (PaymentOutput memory) {
+    function calculatePaymentsWithVersion(address paymentLibrary, PaymentInput memory input)
+        internal
+        view
+        returns (PaymentOutput memory)
+    {
         // Get library version
         string memory libVersion = IPaymentCalculationLibrary(paymentLibrary).version();
 
         // For V1, use standard interface
         // Future versions can add version-specific handling here
-        if (keccak256(bytes(libVersion)) == keccak256(bytes('1.0.0'))) {
+        if (keccak256(bytes(libVersion)) == keccak256(bytes("1.0.0"))) {
             // V1: Standard interface call
             return IPaymentCalculationLibrary(paymentLibrary).calculatePayments(input);
         } else {
@@ -786,7 +769,7 @@ contract ResolverIncentiveModule is
      * @dev Validates library before queueing, 7-day delay before activation
      */
     function queuePaymentCalculationLibrary(address newLibrary) external onlyRole(ROLE_TIMELOCK) {
-        if (newLibrary == address(0)) revert ZeroAddressField('paymentLibrary');
+        if (newLibrary == address(0)) revert ZeroAddressField("paymentLibrary");
         if (!validateLibrary(newLibrary)) revert InvalidLibrary(newLibrary);
 
         _queueAddress(_pendingPaymentLibrary, newLibrary);
@@ -810,7 +793,7 @@ contract ResolverIncentiveModule is
      * @dev Should be used only in emergencies
      */
     function rollbackToPreviousLibrary(address previousLibrary) external onlyRole(ROLE_TIMELOCK) {
-        if (previousLibrary == address(0)) revert ZeroAddressField('paymentLibrary');
+        if (previousLibrary == address(0)) revert ZeroAddressField("paymentLibrary");
         if (!validateLibrary(previousLibrary)) revert InvalidLibrary(previousLibrary);
 
         currentPaymentLibrary = previousLibrary;
@@ -826,11 +809,7 @@ contract ResolverIncentiveModule is
         if (newPercentage > 10000) revert InvalidPercentage(newPercentage, 10000);
 
         _queueUint(_pendingResolverSharePercentage, newPercentage);
-        emit ResolverSharePercentageQueued(
-            resolverSharePercentage,
-            newPercentage,
-            _pendingResolverSharePercentage.eta
-        );
+        emit ResolverSharePercentageQueued(resolverSharePercentage, newPercentage, _pendingResolverSharePercentage.eta);
     }
 
     /**
@@ -890,7 +869,7 @@ contract ResolverIncentiveModule is
      * @dev Only registered contracts can call incentive functions
      */
     function registerEscrowContract(address escrowContract) external onlyRole(ROLE_TIMELOCK) {
-        if (escrowContract == address(0)) revert ZeroAddressField('escrowContract');
+        if (escrowContract == address(0)) revert ZeroAddressField("escrowContract");
         registeredEscrowContracts[escrowContract] = true;
         emit EscrowContractRegistered(escrowContract);
     }
@@ -913,13 +892,9 @@ contract ResolverIncentiveModule is
      * @param feeAmount Fee amount to add to daily total
      * @dev Internal function called by fee recording functions
      */
-    function _checkAndUpdateRateLimits(
-        address escrow,
-        uint256 disputeCount,
-        uint256 feeAmount
-    ) internal {
+    function _checkAndUpdateRateLimits(address escrow, uint256 disputeCount, uint256 feeAmount) internal {
         EscrowRateLimit storage limit = escrowRateLimits[escrow];
-        
+
         // Reset window if new day
         if (block.timestamp >= limit.windowStart + RATE_LIMIT_WINDOW) {
             limit.disputesToday = 0;
@@ -927,32 +902,22 @@ contract ResolverIncentiveModule is
             limit.windowStart = block.timestamp;
             emit EscrowRateLimitReset(escrow, block.timestamp);
         }
-        
+
         // Check dispute rate limit
         if (disputeCount > 0) {
             uint256 newDisputeCount = limit.disputesToday + disputeCount;
             if (newDisputeCount > MAX_DISPUTES_PER_ESCROW_PER_DAY) {
-                emit EscrowRateLimitExceededEvent(
-                    escrow,
-                    'disputes',
-                    newDisputeCount,
-                    MAX_DISPUTES_PER_ESCROW_PER_DAY
-                );
+                emit EscrowRateLimitExceededEvent(escrow, "disputes", newDisputeCount, MAX_DISPUTES_PER_ESCROW_PER_DAY);
                 revert EscrowRateLimitExceeded(escrow, newDisputeCount, MAX_DISPUTES_PER_ESCROW_PER_DAY);
             }
             limit.disputesToday = newDisputeCount;
         }
-        
+
         // Check fee rate limit
         if (feeAmount > 0) {
             uint256 newFeeTotal = limit.feesToday + feeAmount;
             if (newFeeTotal > MAX_FEES_PER_ESCROW_PER_DAY) {
-                emit EscrowRateLimitExceededEvent(
-                    escrow,
-                    'fees',
-                    newFeeTotal,
-                    MAX_FEES_PER_ESCROW_PER_DAY
-                );
+                emit EscrowRateLimitExceededEvent(escrow, "fees", newFeeTotal, MAX_FEES_PER_ESCROW_PER_DAY);
                 revert EscrowRateLimitExceeded(escrow, newFeeTotal, MAX_FEES_PER_ESCROW_PER_DAY);
             }
             limit.feesToday = newFeeTotal;
@@ -1002,27 +967,20 @@ contract ResolverIncentiveModule is
      * @return paused Whether escrow is paused
      * @return windowEnd When current window expires
      */
-    function getEscrowRateLimit(
-        address escrowContract
-    )
+    function getEscrowRateLimit(address escrowContract)
         external
         view
-        returns (
-            uint256 disputesToday,
-            uint256 feesToday,
-            uint256 windowStart,
-            bool paused,
-            uint256 windowEnd
-        )
+        returns (uint256 disputesToday, uint256 feesToday, uint256 windowStart, bool paused, uint256 windowEnd)
     {
         EscrowRateLimit storage limit = escrowRateLimits[escrowContract];
-        return (
-            limit.disputesToday,
-            limit.feesToday,
-            limit.windowStart,
-            limit.paused,
-            limit.windowStart + RATE_LIMIT_WINDOW
-        );
+        return
+            (
+                limit.disputesToday,
+                limit.feesToday,
+                limit.windowStart,
+                limit.paused,
+                limit.windowStart + RATE_LIMIT_WINDOW
+            );
     }
 
     // ============ HIGH-2: Fee Recording Management Functions ============
@@ -1034,7 +992,10 @@ contract ResolverIncentiveModule is
      * @dev Only timelock can clear fee recordings. Use when escrow fails to transfer tokens
      *      and dispute needs to be reset or cancelled.
      */
-    function clearFeeRecording(uint256 workflowId, address escrow, string memory reason) external onlyRole(ROLE_TIMELOCK) {
+    function clearFeeRecording(uint256 workflowId, address escrow, string memory reason)
+        external
+        onlyRole(ROLE_TIMELOCK)
+    {
         delete disputeExpectedTokenBalance[escrow][workflowId];
         delete feeRecordedTimestamp[escrow][workflowId];
         // Note: Keep disputeEscrowFees and disputeEscalationFees for historical record
@@ -1060,9 +1021,7 @@ contract ResolverIncentiveModule is
 
         // Test with sample input
         PaymentInput memory testInput = createTestInput();
-        try IPaymentCalculationLibrary(libAddress).calculatePayments(testInput) returns (
-            PaymentOutput memory
-        ) {
+        try IPaymentCalculationLibrary(libAddress).calculatePayments(testInput) returns (PaymentOutput memory) {
             return true;
         } catch {
             return false;
@@ -1086,14 +1045,13 @@ contract ResolverIncentiveModule is
             timestamp: 0 // Timestamp not needed for calculation
         });
 
-        return
-            PaymentInput({
-                escrowFee: 1000,
-                escalationFees: 500,
-                resolverSharePercentage: resolverSharePercentage,
-                resolvers: resolvers,
-                weights: weights
-            });
+        return PaymentInput({
+            escrowFee: 1000,
+            escalationFees: 500,
+            resolverSharePercentage: resolverSharePercentage,
+            resolvers: resolvers,
+            weights: weights
+        });
     }
 
     // ============ View Functions ============
@@ -1104,11 +1062,7 @@ contract ResolverIncentiveModule is
      * @return eta Activation timestamp
      * @return exists Whether pending change exists
      */
-    function getPendingPaymentLibrary()
-        external
-        view
-        returns (address libAddress, uint64 eta, bool exists)
-    {
+    function getPendingPaymentLibrary() external view returns (address libAddress, uint64 eta, bool exists) {
         return getPendingAddress(_pendingPaymentLibrary);
     }
 
@@ -1118,11 +1072,7 @@ contract ResolverIncentiveModule is
      * @return eta Activation timestamp
      * @return exists Whether pending change exists
      */
-    function getPendingResolverSharePercentage()
-        external
-        view
-        returns (uint256 percentage, uint64 eta, bool exists)
-    {
+    function getPendingResolverSharePercentage() external view returns (uint256 percentage, uint64 eta, bool exists) {
         return getPendingUint(_pendingResolverSharePercentage);
     }
 
@@ -1132,11 +1082,7 @@ contract ResolverIncentiveModule is
      * @return eta Activation timestamp
      * @return exists Whether pending change exists
      */
-    function getPendingWeights()
-        external
-        view
-        returns (Weights memory pendingWeights, uint64 eta, bool exists)
-    {
+    function getPendingWeights() external view returns (Weights memory pendingWeights, uint64 eta, bool exists) {
         return (_pendingWeights.value, _pendingWeights.eta, _pendingWeights.exists);
     }
 
@@ -1145,10 +1091,11 @@ contract ResolverIncentiveModule is
      * @param workflowId The escrow transfer ID
      * @return resolvers Array of resolver records
      */
-    function getDisputeResolvers(
-        uint256 workflowId,
-        address escrowContract
-    ) external view returns (ResolverRecord[] memory) {
+    function getDisputeResolvers(uint256 workflowId, address escrowContract)
+        external
+        view
+        returns (ResolverRecord[] memory)
+    {
         return disputeResolvers[escrowContract][workflowId];
     }
 
@@ -1158,10 +1105,11 @@ contract ResolverIncentiveModule is
      * @return escrowFee Escrow fee
      * @return escalationFees Total escalation fees
      */
-    function getDisputeFees(
-        uint256 workflowId,
-        address escrowContract
-    ) external view returns (uint256 escrowFee, uint256 escalationFees) {
+    function getDisputeFees(uint256 workflowId, address escrowContract)
+        external
+        view
+        returns (uint256 escrowFee, uint256 escalationFees)
+    {
         return (disputeEscrowFees[escrowContract][workflowId], disputeEscalationFees[escrowContract][workflowId]);
     }
 
@@ -1192,11 +1140,12 @@ contract ResolverIncentiveModule is
      * @param resolver Resolver address
      * @return amount Claimable amount (0 if nothing to claim)
      */
-    function getClaimablePayment(
-        uint256 workflowId,
-        address escrowContract,
-        address resolver
-    ) external view override returns (uint256) {
+    function getClaimablePayment(uint256 workflowId, address escrowContract, address resolver)
+        external
+        view
+        override
+        returns (uint256)
+    {
         return claimablePayments[escrowContract][workflowId][resolver];
     }
 
@@ -1213,14 +1162,9 @@ contract ResolverIncentiveModule is
      * @return True if the contract supports the interface
      * @dev AccessControlUpgradeable already includes ERC165Upgradeable
      */
-    function supportsInterface(
-        bytes4 interfaceId
-    ) public view virtual override(AccessControl) returns (bool) {
+    function supportsInterface(bytes4 interfaceId) public view virtual override(AccessControl) returns (bool) {
         return super.supportsInterface(interfaceId);
     }
-
-
-    
 
     // ============ DR v2 Structures ============
 
@@ -1259,66 +1203,37 @@ contract ResolverIncentiveModule is
     // Note: payoutToken mapping is inherited from V1
 
     // ============ Feature Support Constants ============
-    
+
     /// @dev Feature ID for appeal bonds support
     bytes4 public constant FEATURE_APPEAL_BONDS = bytes4(keccak256("APPEAL_BONDS_V1"));
-    
+
     /// @dev Feature ID for pull-based ERC20 bonds
     bytes4 public constant FEATURE_PULL_ERC20_BONDS = bytes4(keccak256("PULL_ERC20_BONDS_V1"));
 
     // ============ DR v2 Constructor ============
 
-    
-
     // ============ DR v2 Events ============
 
     event AppealBondRecorded(
-        uint256 indexed workflowId,
-        uint8 round,
-        address indexed depositor,
-        uint256 amount,
-        address token
+        uint256 indexed workflowId, uint8 round, address indexed depositor, uint256 amount, address token
     );
 
     event AppealBondRefunded(
-        uint256 indexed workflowId,
-        uint8 round,
-        address indexed depositor,
-        uint256 amount,
-        address token
+        uint256 indexed workflowId, uint8 round, address indexed depositor, uint256 amount, address token
     );
 
     // Emitted when a bond refund is credited to claimableBondRefunds (pull pattern)
     event AppealBondRefundClaimable(
-        uint256 indexed workflowId,
-        uint8 round,
-        address indexed claimant,
-        uint256 amount,
-        address token
+        uint256 indexed workflowId, uint8 round, address indexed claimant, uint256 amount, address token
     );
 
-    event BondRefundClaimed(
-        uint256 indexed workflowId,
-        address indexed claimant,
-        uint256 amount,
-        address token
-    );
+    event BondRefundClaimed(uint256 indexed workflowId, address indexed claimant, uint256 amount, address token);
 
     event AppealBondPaidToResolvers(
-        uint256 indexed workflowId,
-        uint8 round,
-        address[] resolvers,
-        uint256 totalAmount,
-        address token
+        uint256 indexed workflowId, uint8 round, address[] resolvers, uint256 totalAmount, address token
     );
 
-    event AppealBondForfeited(
-        uint256 indexed workflowId,
-        uint8 round,
-        uint256 amount,
-        address token,
-        string reason
-    );
+    event AppealBondForfeited(uint256 indexed workflowId, uint8 round, uint256 amount, address token, string reason);
 
     // ============ IIncentiveModule V2 Implementation ============
 
@@ -1332,17 +1247,28 @@ contract ResolverIncentiveModule is
      * @return token Always reverts - use resolution module instead
      */
     function getRequiredAppealBond(
-        uint256 /* workflowId */,
-        address /* escrowContract */,
-        uint8 /* fromRound */,
+        uint256,
+        /* workflowId */
+        address,
+        /* escrowContract */
+        uint8,
+        /* fromRound */
         uint8 /* toRound */
-    ) external pure override returns (uint256 /* bondAmount */, address /* token */) {
+    )
+        external
+        pure
+        override
+        returns (
+            uint256, /* bondAmount */
+            address /* token */
+        )
+    {
         // This function exists in IIncentiveModule for interface compliance,
         // but the actual calculation is done in DecentralizedResolutionModule
         // to maintain consistency and avoid duplication.
         //
         // Escrow contracts should call IResolutionModule.getRequiredAppealBond() directly.
-        revert('Use IResolutionModule.getRequiredAppealBond() instead');
+        revert("Use IResolutionModule.getRequiredAppealBond() instead");
     }
 
     /**
@@ -1378,19 +1304,19 @@ contract ResolverIncentiveModule is
         address token,
         uint8 round
     ) external payable virtual override onlyEscrowContractFor(escrowContract) {
-        require(depositor != address(0), 'Invalid depositor');
-        require(escalatedBy != address(0), 'Invalid escalatedBy');
-        require(amount > 0, 'Invalid amount');
-        require(round > 0 && round <= 2, 'Invalid round');
-        require(appealBonds[escrowContract][workflowId][round].amount == 0, 'Bond already exists');
-        require(!appealBonds[escrowContract][workflowId][round].distributed, 'Bond already distributed');
+        require(depositor != address(0), "Invalid depositor");
+        require(escalatedBy != address(0), "Invalid escalatedBy");
+        require(amount > 0, "Invalid amount");
+        require(round > 0 && round <= 2, "Invalid round");
+        require(appealBonds[escrowContract][workflowId][round].amount == 0, "Bond already exists");
+        require(!appealBonds[escrowContract][workflowId][round].distributed, "Bond already distributed");
 
         // Enforce custody: pull funds atomically
         if (token == address(0)) {
             // ETH bond: require exact msg.value match
-            require(msg.value == amount, 'ETH amount mismatch');
+            require(msg.value == amount, "ETH amount mismatch");
             // For ETH bonds, depositor must be the escalator (user-funded)
-            require(depositor == escalatedBy, 'Depositor must be escalator for ETH bonds');
+            require(depositor == escalatedBy, "Depositor must be escalator for ETH bonds");
             // ETH must be sent by the caller (escrow contract) which received it from user
             // require(depositor == msg.sender, 'Depositor must be caller'); // Removed restrictive check
             // Funds are automatically received via payable
@@ -1401,7 +1327,7 @@ contract ResolverIncentiveModule is
             // SECURITY: Prevent arbitrary transferFrom - depositor must be caller or trusted custodian
             // Since this function is onlyEscrowContract, we trust the caller to specify the correct depositor
             // (either themselves or a trusted intermediary like BondCollector).
-            
+
             IERC20(token).safeTransferFrom(depositor, address(this), amount);
         }
 
@@ -1436,22 +1362,23 @@ contract ResolverIncentiveModule is
      *      If outcomeFlipped = false: pay to resolvers from 'round'
      * @dev Protected by reentrancy guard to prevent reentrancy attacks
      */
-    function distributeAppealBond(
-        uint256 workflowId,
-        address escrowContract,
-        uint8 round,
-        bool outcomeFlipped
-    ) external virtual override nonReentrant onlyResolutionModule {
+    function distributeAppealBond(uint256 workflowId, address escrowContract, uint8 round, bool outcomeFlipped)
+        external
+        virtual
+        override
+        nonReentrant
+        onlyResolutionModule
+    {
         // Validate round bounds
-        require(round < 2, 'Invalid round - no higher round');
+        require(round < 2, "Invalid round - no higher round");
 
         // Bond was posted to escalate FROM round to round+1
         // So we look up the bond at round+1
         uint8 bondRound = round + 1;
         AppealBondRecord storage bond = appealBonds[escrowContract][workflowId][bondRound];
 
-        require(bond.amount > 0, 'No bond recorded');
-        require(!bond.distributed, 'Bond already distributed');
+        require(bond.amount > 0, "No bond recorded");
+        require(!bond.distributed, "Bond already distributed");
 
         bond.distributed = true;
         // Clear bond amount for gas refunds and "cannot reuse" clarity
@@ -1473,15 +1400,14 @@ contract ResolverIncentiveModule is
      * @param round Round the bond was posted for
      * @param reason Reason for forfeiture
      */
-    function forfeitAppealBond(
-        uint256 workflowId,
-        address escrowContract,
-        uint8 round,
-        string calldata reason
-    ) external nonReentrant onlyResolutionModule {
+    function forfeitAppealBond(uint256 workflowId, address escrowContract, uint8 round, string calldata reason)
+        external
+        nonReentrant
+        onlyResolutionModule
+    {
         AppealBondRecord storage bond = appealBonds[escrowContract][workflowId][round];
-        require(bond.amount > 0, 'No bond recorded');
-        require(!bond.distributed, 'Bond already distributed');
+        require(bond.amount > 0, "No bond recorded");
+        require(!bond.distributed, "Bond already distributed");
 
         bond.distributed = true;
         uint256 amount = bond.amount;
@@ -1499,11 +1425,11 @@ contract ResolverIncentiveModule is
      * @param round Round bond was posted for
      * @return bond Appeal bond record
      */
-    function getAppealBond(
-        uint256 workflowId,
-        address escrowContract,
-        uint8 round
-    ) external view returns (AppealBondRecord memory bond) {
+    function getAppealBond(uint256 workflowId, address escrowContract, uint8 round)
+        external
+        view
+        returns (AppealBondRecord memory bond)
+    {
         return appealBonds[escrowContract][workflowId][round];
     }
 
@@ -1518,13 +1444,7 @@ contract ResolverIncentiveModule is
     function getV2Metrics()
         external
         view
-        returns (
-            uint256 posted,
-            uint256 refunded,
-            uint256 refundsClaimed,
-            uint256 paidToResolvers,
-            uint256 forfeited
-        )
+        returns (uint256 posted, uint256 refunded, uint256 refundsClaimed, uint256 paidToResolvers, uint256 forfeited)
     {
         return (
             totalBondsPosted,
@@ -1538,20 +1458,8 @@ contract ResolverIncentiveModule is
     /**
      * @notice Get escalation depth histogram
      */
-    function getEscalationDepthHistogram()
-        external
-        view
-        returns (
-            uint256 round0,
-            uint256 round1,
-            uint256 round2
-        )
-    {
-        return (
-            escalationDepthHistogram[0],
-            escalationDepthHistogram[1],
-            escalationDepthHistogram[2]
-        );
+    function getEscalationDepthHistogram() external view returns (uint256 round0, uint256 round1, uint256 round2) {
+        return (escalationDepthHistogram[0], escalationDepthHistogram[1], escalationDepthHistogram[2]);
     }
 
     /**
@@ -1559,14 +1467,14 @@ contract ResolverIncentiveModule is
      */
     function claimBondRefund(uint256 workflowId, address escrowContract, address token) external nonReentrant {
         uint256 amount = claimableBondRefunds[escrowContract][workflowId][_msgSender()];
-        require(amount > 0, 'Nothing to claim');
+        require(amount > 0, "Nothing to claim");
 
         delete claimableBondRefunds[escrowContract][workflowId][_msgSender()];
         totalBondRefundsClaimed += amount;
 
         if (token == address(0)) {
-            (bool success, ) = payable(_msgSender()).call{value: amount}("");
-            require(success, 'ETH refund claim failed');
+            (bool success,) = payable(_msgSender()).call{value: amount}("");
+            require(success, "ETH refund claim failed");
         } else {
             IERC20(token).safeTransfer(_msgSender(), amount);
         }
@@ -1576,11 +1484,7 @@ contract ResolverIncentiveModule is
     /**
      * @notice Check if an appeal bond exists for a dispute round
      */
-    function hasAppealBond(
-        uint256 workflowId,
-        address escrowContract,
-        uint8 round
-    ) external view returns (bool) {
+    function hasAppealBond(uint256 workflowId, address escrowContract, uint8 round) external view returns (bool) {
         return appealBonds[escrowContract][workflowId][round].amount > 0;
     }
 
@@ -1639,7 +1543,7 @@ contract ResolverIncentiveModule is
         if (resolvers.length == 0) {
             totalBondsForfeited += bondAmount;
             forfeitedBondReserve[bond.token] += bondAmount;
-            emit AppealBondForfeited(workflowId, priorRound, bondAmount, bond.token, 'No resolvers recorded');
+            emit AppealBondForfeited(workflowId, priorRound, bondAmount, bond.token, "No resolvers recorded");
             return;
         }
 
@@ -1658,7 +1562,7 @@ contract ResolverIncentiveModule is
         if (count == 0) {
             totalBondsForfeited += bondAmount;
             forfeitedBondReserve[bond.token] += bondAmount;
-            emit AppealBondForfeited(workflowId, priorRound, bondAmount, bond.token, 'No resolvers at round');
+            emit AppealBondForfeited(workflowId, priorRound, bondAmount, bond.token, "No resolvers at round");
             return;
         }
 
@@ -1680,13 +1584,7 @@ contract ResolverIncentiveModule is
             }
         }
 
-        emit AppealBondPaidToResolvers(
-            workflowId,
-            priorRound,
-            eligibleResolvers,
-            bondAmount,
-            bond.token
-        );
+        emit AppealBondPaidToResolvers(workflowId, priorRound, eligibleResolvers, bondAmount, bond.token);
     }
 
     /**
@@ -1701,7 +1599,12 @@ contract ResolverIncentiveModule is
         address escrowContract,
         uint8 finalRound,
         ResolutionOutcome /* finalDecision */
-    ) external virtual override onlyResolutionModule {
+    )
+        external
+        virtual
+        override
+        onlyResolutionModule
+    {
         // Forfeit any outstanding bonds for rounds 0 to finalRound
         for (uint8 round = 0; round <= finalRound; round++) {
             AppealBondRecord storage bond = appealBonds[escrowContract][workflowId][round];
@@ -1711,9 +1614,8 @@ contract ResolverIncentiveModule is
                 bond.amount = 0;
                 totalBondsForfeited += amount;
                 forfeitedBondReserve[bond.token] += amount;
-                emit AppealBondForfeited(workflowId, round, amount, bond.token, 'Finalize cleanup');
+                emit AppealBondForfeited(workflowId, round, amount, bond.token, "Finalize cleanup");
             }
         }
     }
-
 }
