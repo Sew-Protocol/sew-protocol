@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.37;
 
-import '../shared/interfaces/IResolutionModule.sol';
-import '../interfaces/IResolver.sol';
-import '../types/EscrowTypes.sol';
-import '../modules/decentralized-resolution-module/interfaces/IKlerosHandoffResolutionModule.sol';
-import '@openzeppelin/contracts/utils/introspection/IERC165.sol';
+import "../shared/interfaces/IResolutionModule.sol";
+import "../interfaces/IResolver.sol";
+import "../types/EscrowTypes.sol";
+import "../modules/decentralized-resolution-module/interfaces/IKlerosHandoffResolutionModule.sol";
+import "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 /**
  * @title DisputeInitializationLibrary
@@ -16,6 +16,7 @@ library DisputeInitializationLibrary {
     error InvalidAssignedResolver(uint256 workflowId, address resolver);
     error UnauthorizedResolverModule(address caller, address expectedModule);
     event DisputeResolverSynchronized(uint256 indexed workflowId, address indexed resolver);
+
     /**
      * @dev Initialize dispute in resolution module
      * @param disputeResolutionModule Dispute resolution module address
@@ -29,49 +30,59 @@ library DisputeInitializationLibrary {
         uint256 workflowId,
         address disputeResolver,
         uint256 configVersion,
-        bytes memory escrowData
+        bytes memory escrowData,
+        address incentiveModule
     ) public returns (uint256) {
         if (disputeResolutionModule == address(0)) {
             return 0;
         }
 
         if (configVersion != 0) {
-                (bool configInitialized, bytes memory returnData) = disputeResolutionModule.call(
-                    abi.encodeWithSignature(
-                        'initializeDisputeWithCategoryAndConfig(uint256,address,bytes,uint256)',
-                        workflowId,
-                        address(this),
-                        escrowData,
-                        configVersion
-                    )
-                );
-                if (configInitialized) return configVersion;
-                // A config-bound workflow must never silently initialize against a
-                // different/default policy, including after its policy is deprecated.
-                assembly ("memory-safe") {
-                    revert(add(returnData, 32), mload(returnData))
-                }
+            (bool configInitialized, bytes memory returnData) = disputeResolutionModule.call(
+                abi.encodeWithSignature(
+                    "initializeDisputeWithCategoryAndConfigAndIncentive(uint256,address,bytes,uint256,address)",
+                    workflowId,
+                    address(this),
+                    escrowData,
+                    configVersion,
+                    incentiveModule
+                )
+            );
+            if (configInitialized) return configVersion;
+            // A config-bound workflow must never silently initialize against a
+            // different/default policy, including after its policy is deprecated.
+            assembly ("memory-safe") {
+                revert(add(returnData, 32), mload(returnData))
+            }
         }
 
-        // Try initializeDisputeWithCategory first
-        (bool success1, ) = disputeResolutionModule.call(
+        // Current DRM implementations bind the creation-snapshotted incentive
+        // module even when a legacy, unversioned resolution policy is selected.
+        // Older modules remain supported by falling back to their original hook.
+        (bool incentiveInitialized,) = disputeResolutionModule.call(
             abi.encodeWithSignature(
-                'initializeDisputeWithCategory(uint256,address,bytes)',
+                "initializeDisputeWithCategoryAndIncentive(uint256,address,bytes,address)",
                 workflowId,
                 address(this),
-                escrowData
+                escrowData,
+                incentiveModule
+            )
+        );
+        if (incentiveInitialized) return 0;
+
+        // Try initializeDisputeWithCategory first
+        (bool success1,) = disputeResolutionModule.call(
+            abi.encodeWithSignature(
+                "initializeDisputeWithCategory(uint256,address,bytes)", workflowId, address(this), escrowData
             )
         );
 
         if (success1) {
             // Try to get updated dispute resolver from module
-            try
-                IResolutionModule(disputeResolutionModule).getDisputeResolver(
-                    workflowId,
-                    address(this),
-                    escrowData
-                )
-            returns (address moduleDisputeResolver, uint8) {
+            try IResolutionModule(disputeResolutionModule)
+                .getDisputeResolver(workflowId, address(this), escrowData) returns (
+                address moduleDisputeResolver, uint8
+            ) {
                 if (moduleDisputeResolver != address(0)) {
                     return 0;
                 }
@@ -80,9 +91,9 @@ library DisputeInitializationLibrary {
         }
 
         // Fallback: try initializeDispute
-        (bool success2, ) = disputeResolutionModule.call(
+        (bool success2,) = disputeResolutionModule.call(
             abi.encodeWithSignature(
-                'initializeDispute(uint256,address,address,bytes32)',
+                "initializeDispute(uint256,address,address,bytes32)",
                 workflowId,
                 address(this),
                 disputeResolver,
@@ -91,13 +102,10 @@ library DisputeInitializationLibrary {
         );
 
         if (success2) {
-            try
-                IResolutionModule(disputeResolutionModule).getDisputeResolver(
-                    workflowId,
-                    address(this),
-                    escrowData
-                )
-            returns (address moduleDisputeResolver, uint8) {
+            try IResolutionModule(disputeResolutionModule)
+                .getDisputeResolver(workflowId, address(this), escrowData) returns (
+                address moduleDisputeResolver, uint8
+            ) {
                 if (moduleDisputeResolver != address(0)) {
                     return 0;
                 }
@@ -117,13 +125,12 @@ library DisputeInitializationLibrary {
             return; // Not a contract
         }
 
-        try IERC165(disputeResolver).supportsInterface(type(IResolver).interfaceId) returns (
-            bool supported
-        ) {
+        try IERC165(disputeResolver).supportsInterface(type(IResolver).interfaceId) returns (bool supported) {
             if (supported) {
-                try IResolver(disputeResolver).onDisputeOpened(workflowId, '') {
-                    // Callback succeeded
-                } catch {
+                try IResolver(disputeResolver).onDisputeOpened(workflowId, "") {
+                // Callback succeeded
+                }
+                    catch {
                     // Callback failed, but don't revert
                 }
             }
@@ -144,9 +151,10 @@ library DisputeInitializationLibrary {
         uint256 configVersion,
         address currentResolver
     ) public view returns (address assignedResolver) {
-        try IResolutionModule(disputeResolutionModule).getDisputeResolver(
-            workflowId, address(this), escrowData
-        ) returns (address resolver, uint8) {
+        try IResolutionModule(disputeResolutionModule)
+            .getDisputeResolver(workflowId, address(this), escrowData) returns (
+            address resolver, uint8
+        ) {
             if (resolver != address(0)) return resolver;
             if (configVersion != 0) revert InvalidAssignedResolver(workflowId, resolver);
         } catch {
@@ -167,7 +175,9 @@ library DisputeInitializationLibrary {
         address resolver,
         address expectedModule
     ) public {
-        if (msg.sender != expectedModule) revert UnauthorizedResolverModule(msg.sender, expectedModule);
+        if (msg.sender != expectedModule) {
+            revert UnauthorizedResolverModule(msg.sender, expectedModule);
+        }
         EscrowTransfer storage transfer = escrowTransfers[workflowId];
         if (transfer.escrowState != EscrowState.DISPUTED) {
             revert InvalidAssignedResolver(workflowId, resolver);
@@ -183,9 +193,9 @@ library DisputeInitializationLibrary {
         returns (bool committed, uint256 disputeId)
     {
         if (module == address(0)) return (false, 0);
-        try IKlerosHandoffResolutionModule(module).getCommittedKlerosDisputeId(escrow, workflowId)
-            returns (bool hasHandoff, uint256 id)
-        {
+        try IKlerosHandoffResolutionModule(module).getCommittedKlerosDisputeId(escrow, workflowId) returns (
+            bool hasHandoff, uint256 id
+        ) {
             return (hasHandoff, id);
         } catch {
             return (false, 0);

@@ -41,50 +41,59 @@ pragma solidity ^0.8.37;
  *      The section banners below indicate the intended reading order.
  */
 
-import '@openzeppelin/contracts/utils/Context.sol';
-import '@openzeppelin/contracts/utils/Pausable.sol';
-import '@openzeppelin/contracts/token/ERC20/IERC20.sol';
-import '@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol';
-import '@openzeppelin/contracts/utils/Address.sol';
-import '../interfaces/ICancellationStrategy.sol';
-import '../interfaces/IReleaseStrategy.sol';
-import '../interfaces/IEscrowLifecycle.sol';
-import '../interfaces/IEscrowDispute.sol';
-import '../interfaces/IEscrowAppeal.sol';
-import '../interfaces/IEscrowSettlement.sol';
-import '../interfaces/IEscrowViews.sol';
-import '../shared/interfaces/IResolutionModule.sol';
-import '../shared/interfaces/IResolverAssignmentCallback.sol';
-import '../interfaces/IYieldModule.sol';
-import '../libraries/EscrowEncodingLibrary.sol';
-import '../arbitration/IKlerosArbitrableProxy.sol';
-import '../shared/interfaces/IResolutionModuleTimeout.sol';
-import '../libraries/StateManagementLibrary.sol';
-import '../libraries/DisputeInitializationLibrary.sol';
-import '../libraries/DisputeRaiseLibrary.sol';
-import '../libraries/DisputeEscalationLibrary.sol';
-import '../types/EscrowTypes.sol';
-import '../types/YieldPresets.sol';
-import '../libraries/YieldPresetLibrary.sol';
-import '../shared/interfaces/IIncentiveModule.sol';
-import './BondCollector.sol';
-import '../libraries/BondHandlingLibrary.sol';
-import '../libraries/EscrowSettlementLogic.sol';
-import '../libraries/EscrowDisputeLogic.sol';
-import './EscrowStorage.sol';
-import './EscrowConfiguration.sol';
-import './EscrowCreation.sol';
-import './EscrowYield.sol';
-import './EscrowAccounting.sol';
-import './EscrowSettlement.sol';
-import './EscrowDisputes.sol';
-import './EscrowAppeals.sol';
-import './EscrowLifecycle.sol';
+import "@openzeppelin/contracts/utils/Context.sol";
+import "@openzeppelin/contracts/utils/Pausable.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "@openzeppelin/contracts/utils/Address.sol";
+import "../interfaces/ICancellationStrategy.sol";
+import "../interfaces/IReleaseStrategy.sol";
+import "../interfaces/IEscrowLifecycle.sol";
+import "../interfaces/IEscrowDispute.sol";
+import "../interfaces/IEscrowAppeal.sol";
+import "../interfaces/IEscrowSettlement.sol";
+import "../interfaces/IEscrowViews.sol";
+import "../shared/interfaces/IResolutionModule.sol";
+import "../shared/interfaces/IResolverAssignmentCallback.sol";
+import "../interfaces/IYieldModule.sol";
+import "../libraries/EscrowEncodingLibrary.sol";
+import "../arbitration/IKlerosArbitrableProxy.sol";
+import "../shared/interfaces/IResolutionModuleTimeout.sol";
+import "../libraries/StateManagementLibrary.sol";
+import "../libraries/DisputeInitializationLibrary.sol";
+import "../libraries/DisputeRaiseLibrary.sol";
+import "../libraries/DisputeEscalationLibrary.sol";
+import "../types/EscrowTypes.sol";
+import "../types/YieldPresets.sol";
+import "../libraries/YieldPresetLibrary.sol";
+import "../shared/interfaces/IIncentiveModule.sol";
+import "./BondCollector.sol";
+import "../libraries/BondHandlingLibrary.sol";
+import "../libraries/EscrowSettlementLogic.sol";
+import "../libraries/EscrowDisputeLogic.sol";
+import "./EscrowStorage.sol";
+import "./EscrowConfiguration.sol";
+import "./EscrowCreation.sol";
+import "./EscrowYield.sol";
+import "./EscrowAccounting.sol";
+import "./EscrowSettlement.sol";
+import "./EscrowDisputes.sol";
+import "./EscrowAppeals.sol";
+import "./EscrowLifecycle.sol";
 
 enum FailureReason {
-    UNKNOWN, CALL_FAILED, MALFORMED_RETURN_DATA, MODULE_NOT_SET, MODULE_NOT_CONTRACT,
-    CONTRACT_INSUFFICIENT_BALANCE, TRANSFER_FAILED, PUSH_FAILED_FALLBACK_TO_PULL,
-    DEPOSIT_FAILED, WITHDRAWAL_FAILED, LESS_THAN_PRINCIPAL, TIMEOUT
+    UNKNOWN,
+    CALL_FAILED,
+    MALFORMED_RETURN_DATA,
+    MODULE_NOT_SET,
+    MODULE_NOT_CONTRACT,
+    CONTRACT_INSUFFICIENT_BALANCE,
+    TRANSFER_FAILED,
+    PUSH_FAILED_FALLBACK_TO_PULL,
+    DEPOSIT_FAILED,
+    WITHDRAWAL_FAILED,
+    LESS_THAN_PRINCIPAL,
+    TIMEOUT
 }
 
 // EscrowTransferAutoResult reasonCode meanings:
@@ -111,7 +120,6 @@ error NotRecipient(uint256 workflowId, address caller, address expectedRecipient
 error InvalidEscrowFee(uint256 fee, uint256 maxFee);
 error FeeExceedsMaximum(uint256 feeBps, uint256 maxFeeBps);
 
-
 error InvalidState(uint256 workflowId, uint8 expected, uint8 actual);
 error InvalidConfig(uint8 code, uint256 value);
 // InvalidAddress already defined in EscrowTypes.sol
@@ -124,8 +132,10 @@ error DisputeAmountBelowMinimum(uint256 workflowId, uint256 amount, uint256 mini
 error DisputeRateLimitExceeded(address sender, uint32 count, uint32 maxCount);
 error ResolutionDecisionRecordingFailed(uint256 workflowId, address resolutionModule);
 error AlreadyPausedCannotRepause();
-    error EscalationResultMismatch(uint8 expectedLevel, uint8 actualLevel, address expectedResolver, address actualResolver);
-    error AppealsUnsupportedForCustomResolver(uint256 workflowId, address customResolver);
+error EscalationResultMismatch(
+    uint8 expectedLevel, uint8 actualLevel, address expectedResolver, address actualResolver
+);
+error AppealsUnsupportedForCustomResolver(uint256 workflowId, address customResolver);
 
 // Errors used by child contracts (EscrowVault, EscrowableERC20)
 error BalanceUnderflow(address token, uint256 currentBalance, uint256 requestedAmount);
@@ -142,17 +152,22 @@ error KlerosArbitrationPending(uint256 workflowId, uint256 disputeId);
 
 /// @notice Resolution mode for dispute handling
 enum ResolutionMode {
-    CUSTOM_RESOLVER,     // Uses custom resolver set in EscrowSettings
-    RESOLUTION_MODULE,   // Uses default resolution module
-    DIRECT               // No resolver configured (fallback)
+    CUSTOM_RESOLVER, // Uses custom resolver set in EscrowSettings
+    RESOLUTION_MODULE, // Uses default resolution module
+    DIRECT // No resolver configured (fallback)
 }
-
 
 abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     using SafeERC20 for IERC20;
 
     // Kept here as a source/API compatibility type; it has no storage impact.
-    enum ModuleType { RESOLUTION, RELEASE, CANCELLATION, YIELD_GEN, YIELD_DIST }
+    enum ModuleType {
+        RESOLUTION,
+        RELEASE,
+        CANCELLATION,
+        YIELD_GEN,
+        YIELD_DIST
+    }
 
     error InvalidKlerosArbitrationFee(uint256 workflowId, uint256 required, uint256 supplied);
 
@@ -162,13 +177,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         address refundRecipient;
     }
 
-
-
-    event EscrowResolved(
-        uint256 indexed workflowId,
-        address indexed disputeResolver,
-        bytes32 resolutionHash
-    );
+    event EscrowResolved(uint256 indexed workflowId, address indexed disputeResolver, bytes32 resolutionHash);
     event DisputeEscalated(
         uint256 indexed workflowId,
         uint8 fromLevel,
@@ -194,17 +203,8 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         uint256 netBond,
         address feeRecipient
     );
-    event DisputeAutoCancelled(
-        uint256 indexed workflowId,
-        address indexed from,
-        uint256 amount,
-        uint8 reasonCode
-    );
-    event DisputeOpened(
-        uint256 indexed workflowId,
-        address indexed by,
-        address indexed disputeResolver
-    );
+    event DisputeAutoCancelled(uint256 indexed workflowId, address indexed from, uint256 amount, uint8 reasonCode);
+    event DisputeOpened(uint256 indexed workflowId, address indexed by, address indexed disputeResolver);
     event DisputeResolverSynchronized(uint256 indexed workflowId, address indexed resolver);
 
     /// @notice Emitted when a time-based action is triggered (auto-release/cancel/settle)
@@ -213,10 +213,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     /// @param source Authority source (USER, KEEPER, GOVERNANCE)
     /// @param executor Address that triggered the transaction
     event TimedActionTriggered(
-        uint256 indexed workflowId,
-        uint8 actionType,
-        ExecutionSource source,
-        address indexed executor
+        uint256 indexed workflowId, uint8 actionType, ExecutionSource source, address indexed executor
     );
 
     // Consolidated auto-transfer event (replaces AutoCompleted + AutoFailed to save bytecode)
@@ -238,10 +235,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         uint256 feeAmount
     );
     event BondProtocolFeeClaimableCredited(
-        address indexed token,
-        address indexed feeRecipient,
-        uint256 amount,
-        uint256 indexed workflowId
+        address indexed token, address indexed feeRecipient, uint256 amount, uint256 indexed workflowId
     );
     event ExcessEthRefundCredited(uint256 indexed workflowId, address indexed account, uint256 amount);
 
@@ -251,11 +245,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     // 3 = incentive module hook
     // 4 = reserved (legacy auto-transfer push path removed)
     event OperationFailure(
-        uint8 indexed op,
-        uint256 indexed workflowId,
-        address indexed target,
-        bytes4 selector,
-        uint8 reasonCode
+        uint8 indexed op, uint256 indexed workflowId, address indexed target, bytes4 selector, uint8 reasonCode
     );
 
     // Monitoring & Safety Events (v1)
@@ -276,14 +266,17 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     // =====================================================================
     function _pullTokens(address token, address from, uint256 amount) internal virtual override;
     function _recordFee(address token, uint256 amount) internal virtual override;
-    function _emitEscrowTransferCreated(
-        uint256 workflowId,
-        address token,
-        address from,
-        address to,
-        uint256 amount
-    ) internal virtual override {}
-    function _emitEscrowStateChanged(uint256 workflowId, EscrowState oldStatus, EscrowState newStatus) internal virtual override {
+    function _emitEscrowTransferCreated(uint256 workflowId, address token, address from, address to, uint256 amount)
+        internal
+        virtual
+        override
+    {}
+
+    function _emitEscrowStateChanged(uint256 workflowId, EscrowState oldStatus, EscrowState newStatus)
+        internal
+        virtual
+        override
+    {
         emit EscrowStateChanged(workflowId, oldStatus, newStatus);
     }
 
@@ -297,7 +290,8 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         EscrowTransfer storage et = escrowTransfers[workflowId];
         (ExecutionSource source, address caller) = _authorizeTimedActionAndSource(et);
         ModuleSnapshot storage snap = moduleSnapshots[workflowId];
-        EscrowSettlementLogic.SettlementPendingSettlement memory pendingMem = _convertPendingSettlement(pendingSettlements[workflowId]);
+        EscrowSettlementLogic.SettlementPendingSettlement memory pendingMem =
+            _convertPendingSettlement(pendingSettlements[workflowId]);
 
         // Use snapshotted timeout config
         TimeoutConfig memory snappedTimeoutConfig = TimeoutConfig({
@@ -317,9 +311,9 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
             disputeRaisedTimestamp[workflowId]
         );
         if (
-            et.escrowState == EscrowState.DISPUTED &&
-            (actionType == ACTION_AUTO_CANCEL_DISPUTED || actionType == ACTION_DISPUTE_TIMEOUT) &&
-            _hasCommittedKlerosHandoff(workflowId)
+            et.escrowState == EscrowState.DISPUTED
+                && (actionType == ACTION_AUTO_CANCEL_DISPUTED || actionType == ACTION_DISPUTE_TIMEOUT)
+                && _hasCommittedKlerosHandoff(workflowId)
         ) return false;
         if (actionType == ACTION_NONE) return false;
 
@@ -340,22 +334,21 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
             emit TimedActionTriggered(workflowId, ACTION_AUTO_CANCEL, source, caller);
             return true;
         } else if (actionType == ACTION_AUTO_CANCEL_DISPUTED) {
-            _closeDisputeForTimeout(
-                workflowId, caller, disputeRaisedTimestamp[workflowId], snap.maxDisputeDuration
-            );
+            _closeDisputeForTimeout(workflowId, caller, disputeRaisedTimestamp[workflowId], snap.maxDisputeDuration);
             _cancelAndRefund(workflowId);
             delete disputeRaisedTimestamp[workflowId];
-            emit DisputeAutoCancelled(workflowId, escrowTransfers[workflowId].from,
-                                      escrowTransfers[workflowId].amountAfterFee,
-                                      uint8(FailureReason.TIMEOUT));
+            emit DisputeAutoCancelled(
+                workflowId,
+                escrowTransfers[workflowId].from,
+                escrowTransfers[workflowId].amountAfterFee,
+                uint8(FailureReason.TIMEOUT)
+            );
             emit TimedActionTriggered(workflowId, ACTION_AUTO_CANCEL_DISPUTED, source, caller);
             return true;
         } else if (actionType == ACTION_DISPUTE_TIMEOUT) {
             address from = et.from;
             uint256 amt = et.amountAfterFee;
-            _closeDisputeForTimeout(
-                workflowId, caller, disputeRaisedTimestamp[workflowId], snap.maxDisputeDuration
-            );
+            _closeDisputeForTimeout(workflowId, caller, disputeRaisedTimestamp[workflowId], snap.maxDisputeDuration);
             _cancelAndRefund(workflowId);
             delete disputeRaisedTimestamp[workflowId];
             emit DisputeAutoCancelled(workflowId, from, amt, uint8(FailureReason.TIMEOUT));
@@ -370,8 +363,9 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         _validateWorkflowId(workflowId);
         EscrowTransfer storage et = escrowTransfers[workflowId];
         if (et.to != _msgSender()) revert NotRecipient(workflowId, _msgSender(), et.to);
-        if (et.escrowState != EscrowState.PENDING)
+        if (et.escrowState != EscrowState.PENDING) {
             revert TransferNotPending(workflowId, et.escrowState);
+        }
 
         ModuleSnapshot storage snap = moduleSnapshots[workflowId];
 
@@ -405,8 +399,9 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         _validateWorkflowId(workflowId);
         EscrowTransfer storage et = escrowTransfers[workflowId];
         if (et.from != _msgSender()) revert NotSender(workflowId, _msgSender(), et.from);
-        if (et.escrowState != EscrowState.PENDING)
+        if (et.escrowState != EscrowState.PENDING) {
             revert TransferNotPending(workflowId, et.escrowState);
+        }
 
         ModuleSnapshot storage snap = moduleSnapshots[workflowId];
 
@@ -469,9 +464,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         _prepareDisputeTimeout(workflowId, source, snap);
         address from = et.from;
         uint256 amt = et.amountAfterFee;
-        _closeDisputeForTimeout(
-            workflowId, caller, disputeRaisedTimestamp[workflowId], snap.maxDisputeDuration
-        );
+        _closeDisputeForTimeout(workflowId, caller, disputeRaisedTimestamp[workflowId], snap.maxDisputeDuration);
         _cancelAndRefund(workflowId);
         delete disputeRaisedTimestamp[workflowId];
         emit DisputeAutoCancelled(workflowId, from, amt, uint8(FailureReason.TIMEOUT));
@@ -538,7 +531,8 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
             workflowId,
             et.disputeResolver,
             workflowResolutionConfigVersion[workflowId],
-            escrowData
+            escrowData,
+            snap.incentiveModule
         );
         if (configVersion != 0 && configVersion != workflowResolutionConfigVersion[workflowId]) revert();
         // A selected versioned policy may choose a resolver different from the
@@ -558,14 +552,20 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
 
         if (result.callIncentiveHook) {
             if (DisputeRaiseLibrary.callIncentiveModuleHook(
-                result.incentiveModule,
-                workflowId,
-                et.token,
-                et.amountAfterFee,
-                snap.escrowFeeBps,
-                ESCROW_FEE_DENOMINATOR
-            )) {
-                emit OperationFailure(3, workflowId, result.incentiveModule, IIncentiveModule.onDisputeOpened.selector, uint8(FailureReason.CALL_FAILED));
+                    result.incentiveModule,
+                    workflowId,
+                    et.token,
+                    et.amountAfterFee,
+                    snap.escrowFeeBps,
+                    ESCROW_FEE_DENOMINATOR
+                )) {
+                emit OperationFailure(
+                    3,
+                    workflowId,
+                    result.incentiveModule,
+                    IIncentiveModule.onDisputeOpened.selector,
+                    uint8(FailureReason.CALL_FAILED)
+                );
             }
         }
     }
@@ -575,11 +575,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     function updateDisputeResolverFromResolutionModule(uint256 workflowId, address resolver) external override {
         _validateWorkflowId(workflowId);
         DisputeInitializationLibrary.updateDisputeResolverFromModule(
-            escrowTransfers,
-            escrowSettings,
-            workflowId,
-            resolver,
-            address(_getResolutionModule(workflowId))
+            escrowTransfers, escrowSettings, workflowId, resolver, address(_getResolutionModule(workflowId))
         );
     }
 
@@ -613,18 +609,16 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
      *      final round) and echoed into the module; it is not verified against an
      *      independently rooted decision. `resolutionHash` is accepted but not bound.
      */
-    function _executeResolution(
-        uint256 workflowId,
-        bool isRelease,
-        bytes32 resolutionHash
-    ) internal returns (bool) {
+    function _executeResolution(uint256 workflowId, bool isRelease, bytes32 resolutionHash) internal returns (bool) {
         _validateWorkflowId(workflowId);
         EscrowTransfer storage et = escrowTransfers[workflowId];
 
-        if (!_isAuthorizedDisputeResolver(workflowId, _msgSender()))
+        if (!_isAuthorizedDisputeResolver(workflowId, _msgSender())) {
             revert NotAuthorizedResolver(_msgSender(), et.disputeResolver);
-        if (et.escrowState != EscrowState.DISPUTED)
+        }
+        if (et.escrowState != EscrowState.DISPUTED) {
             revert TransferNotInDispute(workflowId, et.escrowState);
+        }
 
         _recordResolutionOutcome(workflowId, _msgSender(), isRelease, resolutionHash);
         emit EscrowResolved(workflowId, _msgSender(), resolutionHash);
@@ -649,11 +643,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         });
 
         EscrowSettlementLogic.ResolutionResult memory result = EscrowSettlementLogic.computeResolutionExecution(
-            address(resolutionModule),
-            workflowId,
-            isRelease,
-            snappedTimeoutConfig,
-            address(this)
+            address(resolutionModule), workflowId, isRelease, snappedTimeoutConfig, address(this)
         );
 
         if (result.shouldExecute) {
@@ -665,14 +655,18 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         if (pendingSettlements[workflowId].exists) {
             revert PendingDecisionAlreadyExists(workflowId);
         }
-        pendingSettlements[workflowId] = PendingSettlement({exists: true, isRelease: isRelease, appealDeadline: result.appealDeadline, resolutionHash: resolutionHash});
+        pendingSettlements[workflowId] = PendingSettlement({
+            exists: true, isRelease: isRelease, appealDeadline: result.appealDeadline, resolutionHash: resolutionHash
+        });
         emit PendingSettlementSet(workflowId, isRelease, result.appealDeadline);
         return true;
     }
 
-    function _authorizeTimedActionAndSource(
-        EscrowTransfer storage et
-    ) internal view returns (ExecutionSource source, address caller) {
+    function _authorizeTimedActionAndSource(EscrowTransfer storage et)
+        internal
+        view
+        returns (ExecutionSource source, address caller)
+    {
         caller = _msgSender();
         if (caller == et.from || caller == et.to) {
             return (ExecutionSource.USER, caller);
@@ -714,11 +708,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
 
         // Encode escrow data once (canonical format: token, sender, recipient, amountAfterFee, releaseAddress)
         bytes memory escrowData = EscrowEncodingLibrary.encodeEscrowTransferData(
-            et.token,
-            et.from,
-            et.to,
-            et.amountAfterFee,
-            escrowSettings[workflowId].releaseAddress
+            et.token, et.from, et.to, et.amountAfterFee, escrowSettings[workflowId].releaseAddress
         );
 
         // Load release strategy from snapshot
@@ -730,12 +720,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         }
 
         // Consult strategy for eligibility
-        (bool allowed, uint8 reasonCode) = strategy.canRelease(
-            workflowId,
-            address(this),
-            _msgSender(),
-            escrowData
-        );
+        (bool allowed, uint8 reasonCode) = strategy.canRelease(workflowId, address(this), _msgSender(), escrowData);
 
         // Require strategy allows the release
         if (!allowed) {
@@ -766,10 +751,7 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     // resolver, custom resolver, or the Kleros proxy at the final round) and MUST NOT
     // be set to a bridge, message endpoint, or any remote caller. A remote adjudication
     // message may inform a decision, but settlement authority stays local.
-    function _isAuthorizedDisputeResolver(
-        uint256 workflowId,
-        address disputeResolver
-    ) internal view returns (bool) {
+    function _isAuthorizedDisputeResolver(uint256 workflowId, address disputeResolver) internal view returns (bool) {
         EscrowTransfer storage et = escrowTransfers[workflowId];
 
         // If a customResolver is set for this escrow, it is the only authorized resolver.
@@ -795,17 +777,19 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         address snap = moduleSnapshots[workflowId].resolutionModule;
         if (snap != address(0)) {
             bytes memory escrowData = EscrowEncodingLibrary.encodeEscrowTransferData(
-                et.token,
-                et.from,
-                et.to,
-                et.amountAfterFee,
-                escrowSettings[workflowId].releaseAddress
+                et.token, et.from, et.to, et.amountAfterFee, escrowSettings[workflowId].releaseAddress
             );
             (bool success, bytes memory data) = snap.staticcall(
-                abi.encodeWithSelector(IResolutionModule.isAuthorizedDisputeResolver.selector, workflowId, address(this), disputeResolver, escrowData)
+                abi.encodeWithSelector(
+                    IResolutionModule.isAuthorizedDisputeResolver.selector,
+                    workflowId,
+                    address(this),
+                    disputeResolver,
+                    escrowData
+                )
             );
             if (success && data.length >= 64) {
-                (bool authorized, ) = abi.decode(data, (bool, uint8));
+                (bool authorized,) = abi.decode(data, (bool, uint8));
                 if (authorized) return true;
             }
         }
@@ -822,9 +806,8 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     function _finalizeDisputeInModule(uint256 workflowId) internal override {
         IResolutionModule resolutionModule = _getResolutionModule(workflowId);
         if (address(resolutionModule) == address(0)) return;
-        (bool success, bytes memory returnData) = address(resolutionModule).call(
-            abi.encodeWithSelector(SEL_FINALIZE_DISPUTE, workflowId, address(this))
-        );
+        (bool success, bytes memory returnData) =
+            address(resolutionModule).call(abi.encodeWithSelector(SEL_FINALIZE_DISPUTE, workflowId, address(this)));
         if (!success) {
             assembly ("memory-safe") { revert(add(returnData, 32), mload(returnData)) }
         }
@@ -840,9 +823,8 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         if (address(resolutionModule) == address(0)) return;
         try resolutionModule.supportsInterface(type(IResolutionModuleTimeout).interfaceId) returns (bool supported) {
             if (supported) {
-                IResolutionModuleTimeout(address(resolutionModule)).closeDisputeByTimeout(
-                    workflowId, address(this), executor, disputeRaisedAt, maxDisputeDuration
-                );
+                IResolutionModuleTimeout(address(resolutionModule))
+                    .closeDisputeByTimeout(workflowId, address(this), executor, disputeRaisedAt, maxDisputeDuration);
             }
         } catch {
             // A legacy resolution module without ERC-165 support has no
@@ -853,15 +835,15 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
     function _closeDisputeByMutualAgreement(uint256 workflowId) internal override {
         IResolutionModule resolutionModule = _getResolutionModule(workflowId);
         if (address(resolutionModule) != address(0)) {
-            try resolutionModule.supportsInterface(type(IResolutionModuleTimeout).interfaceId) returns (bool supported) {
+            try resolutionModule.supportsInterface(type(IResolutionModuleTimeout).interfaceId) returns (
+                bool supported
+            ) {
                 if (supported) {
-                    IResolutionModuleTimeout(address(resolutionModule)).closeDisputeByMutualAgreement(
-                        workflowId, address(this)
-                    );
+                    IResolutionModuleTimeout(address(resolutionModule))
+                        .closeDisputeByMutualAgreement(workflowId, address(this));
                 } else {
-                    (bool success, ) = address(resolutionModule).call(
-                        abi.encodeWithSelector(SEL_CLOSE_BY_MUTUAL_AGREEMENT, workflowId)
-                    );
+                    (bool success,) = address(resolutionModule)
+                        .call(abi.encodeWithSelector(SEL_CLOSE_BY_MUTUAL_AGREEMENT, workflowId));
                     success;
                 }
             } catch {
@@ -870,7 +852,6 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
             }
         }
     }
-
 
     function _validateWorkflowId(uint256 workflowId) internal view virtual override {
         if (workflowId >= escrowTransfers.length) {
@@ -899,13 +880,9 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         IReleaseStrategy strategy = _getReleaseStrategy(workflowId);
         if (address(strategy) == address(0)) return false;
         bytes memory escrowData = EscrowEncodingLibrary.encodeEscrowTransferData(
-            et.token,
-            et.from,
-            et.to,
-            et.amountAfterFee,
-            escrowSettings[workflowId].releaseAddress
+            et.token, et.from, et.to, et.amountAfterFee, escrowSettings[workflowId].releaseAddress
         );
-        (allowed, ) = strategy.canRelease(workflowId, address(this), caller, escrowData);
+        (allowed,) = strategy.canRelease(workflowId, address(this), caller, escrowData);
     }
 
     // Stub for backwards compatibility - returns state directly
@@ -914,14 +891,14 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         return escrowTransfers[workflowId].escrowState;
     }
 
-    function _supportsAppealInterface() internal pure virtual returns (bool) { return false; }
+    function _supportsAppealInterface() internal pure virtual returns (bool) {
+        return false;
+    }
 
     function supportsInterface(bytes4 interfaceId) public view virtual override returns (bool) {
-        return interfaceId == type(IEscrowLifecycle).interfaceId
-            || interfaceId == type(IEscrowDispute).interfaceId
+        return interfaceId == type(IEscrowLifecycle).interfaceId || interfaceId == type(IEscrowDispute).interfaceId
             || (_supportsAppealInterface() && interfaceId == type(IEscrowAppeal).interfaceId)
-            || interfaceId == type(IEscrowSettlement).interfaceId
-            || interfaceId == type(IEscrowViews).interfaceId
+            || interfaceId == type(IEscrowSettlement).interfaceId || interfaceId == type(IEscrowViews).interfaceId
             || super.supportsInterface(interfaceId);
     }
 
@@ -980,35 +957,22 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         _emitEscrowTransferReleased(workflowId, token, to, amount);
     }
 
-    function _emitEscrowTransferCancelled(
-        uint256 workflowId,
-        address token,
-        address from,
-        uint256 amount
-    ) internal virtual {}
-    function _emitEscrowTransferReleased(
-        uint256 workflowId,
-        address token,
-        address to,
-        uint256 amount
-    ) internal virtual {}
+    function _emitEscrowTransferCancelled(uint256 workflowId, address token, address from, uint256 amount)
+        internal
+        virtual {}
+    function _emitEscrowTransferReleased(uint256 workflowId, address token, address to, uint256 amount)
+        internal
+        virtual {}
     // =====================================================================
     // MODULE RESOLUTION HOOKS
     // Snapshot-first module lookup with registry-default fallback.
     // =====================================================================
 
-    function _getYieldGenerationModule(
-        uint256 workflowId
-    ) internal view virtual override returns (IYieldModule);
-    function _getReleaseStrategy(
-        uint256 workflowId
-    ) internal view virtual override returns (IReleaseStrategy);
-    function _getCancellationStrategy(
-        uint256 workflowId
-    ) internal view virtual override returns (address);
-    function _getResolutionModule(
-        uint256 workflowId
-    ) internal view virtual override returns (IResolutionModule) {
+    function _getYieldGenerationModule(uint256 workflowId) internal view virtual override returns (IYieldModule);
+    function _getReleaseStrategy(uint256 workflowId) internal view virtual override returns (IReleaseStrategy);
+    function _getCancellationStrategy(uint256 workflowId) internal view virtual override returns (address);
+
+    function _getResolutionModule(uint256 workflowId) internal view virtual override returns (IResolutionModule) {
         address snap = moduleSnapshots[workflowId].resolutionModule;
         if (snap != address(0)) {
             return IResolutionModule(snap);
@@ -1020,16 +984,14 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         return false;
     }
 
-    function _prepareDisputeTimeout(
-        uint256 workflowId,
-        ExecutionSource,
-        ModuleSnapshot storage snap
-    ) internal view virtual {
+    function _prepareDisputeTimeout(uint256 workflowId, ExecutionSource, ModuleSnapshot storage snap)
+        internal
+        view
+        virtual
+    {
         uint256 ts = disputeRaisedTimestamp[workflowId];
         if (ts == 0 || block.timestamp < ts + snap.maxDisputeDuration) {
-            revert InvalidState(
-                workflowId, uint8(EscrowState.DISPUTED), uint8(escrowTransfers[workflowId].escrowState)
-            );
+            revert InvalidState(workflowId, uint8(EscrowState.DISPUTED), uint8(escrowTransfers[workflowId].escrowState));
         }
     }
 
@@ -1040,21 +1002,16 @@ abstract contract BaseEscrow is EscrowLifecycle, IResolverAssignmentCallback {
         address disputeResolver,
         bool isRelease,
         bytes32 /* resolutionHash */
-    ) internal {
+    )
+        internal
+    {
         address module = address(_getResolutionModule(workflowId));
         if (module == address(0)) return;
-        ResolutionOutcome outcome = isRelease
-            ? ResolutionOutcome.RELEASE
-            : ResolutionOutcome.CANCEL;
+        ResolutionOutcome outcome = isRelease ? ResolutionOutcome.RELEASE : ResolutionOutcome.CANCEL;
         uint256 resolutionTime = block.timestamp;
-        (bool success, ) = module.call(
+        (bool success,) = module.call(
             abi.encodeWithSelector(
-                SEL_RECORD_RESOLUTION,
-                workflowId,
-                address(this),
-                disputeResolver,
-                uint8(outcome),
-                resolutionTime
+                SEL_RECORD_RESOLUTION, workflowId, address(this), disputeResolver, uint8(outcome), resolutionTime
             )
         );
         if (!success) revert ResolutionDecisionRecordingFailed(workflowId, module);

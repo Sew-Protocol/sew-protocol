@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.37;
 
-import './interfaces/IBondTokenRegistry.sol';
-import '../../../packages/sew-core/contracts/shared/interfaces/IIncentiveModule.sol';
-import '../../../packages/sew-core/contracts/modules/decentralized-resolution-module/DecentralizedResolverStructs.sol';
+import "./interfaces/IBondTokenRegistry.sol";
+import "../../../packages/sew-core/contracts/shared/interfaces/IIncentiveModule.sol";
+import "../../../packages/sew-core/contracts/modules/decentralized-resolution-module/DecentralizedResolverStructs.sol";
 
 /**
  * @title DRMStorageBase
@@ -14,8 +14,8 @@ import '../../../packages/sew-core/contracts/modules/decentralized-resolution-mo
  */
 abstract contract DRMStorageBase is DecentralizedResolverStructs {
     // ============ Role Constants ============
-    bytes32 public constant ROLE_TIMELOCK = keccak256('ROLE_TIMELOCK');
-    bytes32 public constant ROLE_GUARDIAN = keccak256('ROLE_GUARDIAN');
+    bytes32 public constant ROLE_TIMELOCK = keccak256("ROLE_TIMELOCK");
+    bytes32 public constant ROLE_GUARDIAN = keccak256("ROLE_GUARDIAN");
 
     // ============ Protocol Constants ============
     uint8 public constant MAX_ROUND = 2;
@@ -23,7 +23,7 @@ abstract contract DRMStorageBase is DecentralizedResolverStructs {
     uint256 public constant DEFAULT_DISPUTE_TIMEOUT = 7 days;
     uint256 public constant MAX_DISPUTE_TIMEOUT = 365 days;
     uint256 public constant ACCEPT_DEADLINE = 30 minutes;
-    bytes32 public constant ROUTING_POLICY_ALGORITHM_ID = keccak256('DRM_ROUTING_POLICY');
+    bytes32 public constant ROUTING_POLICY_ALGORITHM_ID = keccak256("DRM_ROUTING_POLICY");
     uint256 public constant ROUTING_POLICY_ALGORITHM_VERSION = 1;
 
     // ============ EMA Parameters ============
@@ -134,6 +134,12 @@ abstract contract DRMStorageBase is DecentralizedResolverStructs {
     mapping(address => mapping(uint256 => uint8)) public workflowCapacityRound;
     mapping(address => mapping(uint256 => bool)) public workflowCapacityAssignmentActive;
 
+    // Append-only lifecycle bindings: module identity and bond obligations are
+    // fixed to each dispute/appeal transition even when global defaults rotate.
+    mapping(address => mapping(uint256 => IIncentiveModule)) public workflowIncentiveModule;
+    mapping(address => mapping(uint256 => bool)) public workflowIncentiveModuleBound;
+    mapping(address => mapping(uint256 => mapping(uint8 => bool))) public workflowAppealBondRequired;
+
     function _resolutionConfig(address escrowContract, uint256 workflowId)
         internal
         view
@@ -144,25 +150,34 @@ abstract contract DRMStorageBase is DecentralizedResolverStructs {
         config = _resolutionConfigs[version];
     }
 
+    function _incentiveModuleFor(address escrowContract, uint256 workflowId) internal view returns (IIncentiveModule) {
+        if (workflowIncentiveModuleBound[escrowContract][workflowId]) {
+            return workflowIncentiveModule[escrowContract][workflowId];
+        }
+        return incentiveModule;
+    }
+
     function _resolutionConfigRoot(ResolutionConfig memory config) internal view returns (bytes32) {
-        return keccak256(abi.encode(
-            'DRM_RESOLUTION_CONFIG_V1',
-            block.chainid,
-            address(this),
-            config.resolveDeadlines,
-            config.appealWindows,
-            config.escalationConfigs,
-            config.escalationCostConfig,
-            config.externalResolver,
-            config.bondAssetFixed,
-            config.categoryKeys,
-            config.routingPolicyAlgorithmId,
-            config.routingPolicyAlgorithmVersion,
-            config.minEmaScoreThreshold,
-            config.maxTimeoutRateBps,
-            config.weightingMode,
-            config.categoryRouteBehavior
-        ));
+        return keccak256(
+            abi.encode(
+                "DRM_RESOLUTION_CONFIG_V1",
+                block.chainid,
+                address(this),
+                config.resolveDeadlines,
+                config.appealWindows,
+                config.escalationConfigs,
+                config.escalationCostConfig,
+                config.externalResolver,
+                config.bondAssetFixed,
+                config.categoryKeys,
+                config.routingPolicyAlgorithmId,
+                config.routingPolicyAlgorithmVersion,
+                config.minEmaScoreThreshold,
+                config.maxTimeoutRateBps,
+                config.weightingMode,
+                config.categoryRouteBehavior
+            )
+        );
     }
 
     function _storeResolutionConfig(uint256 version, ResolutionConfig memory config) internal {
