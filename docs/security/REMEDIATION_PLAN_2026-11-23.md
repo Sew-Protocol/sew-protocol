@@ -391,7 +391,7 @@ new exact source/artifact candidate remain pending.
 |---|---|
 | SR-01 — incentive rotation before dispute opening | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
 | SR-02 — zero-cost appeal bond settlement | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
-| SR-03 — incentive-side resolution-module rotation | Pending; protect outstanding incentive obligations against changing or removing the authorized DRM. |
+| SR-03 — incentive-side resolution-module rotation | Code-remediated in `be0695353de44e3aa47ae86bdd0fdf2d7fc0336b`; rotation is blocked while the DRM reports active disputes and tested after terminal closure. |
 | SR-04 — BondLedger inherited role removal paths | Pending; enforce pending-obligation checks at common revocation and renunciation boundaries. |
 | SR-05 — escrow deregistration with outstanding obligations | Pending; block new exposure while preserving completion paths until liabilities reach zero. |
 | SR-06 — capability and configuration-root enforcement | Pending; execute assertions against deployed state and bind them to all selectable configurations/dependencies. |
@@ -404,3 +404,14 @@ The broader 2026-11-30 review also calls for a cross-contract obligation-
 continuity invariant and Monad-native deployment rehearsal. These are not
 closed by the SR-01/SR-02 implementation. No deployment was attempted, and no
 real-value custody or security acceptance is implied.
+
+**SR-03 update (2026-11-30):** Incentive-side DRM rotation is now blocked while
+the current DRM reports any active disputes. Rotation fails closed if the
+current module does not expose a valid `activeDisputeCount()` read. The guard
+allows rotation after workflows are terminal. The new regression reproduced
+the prior defect (rotation succeeded during an active dispute), then passed
+after the fix; `IncentiveModuleRotationLifecycle.t.sol` passed 22/22 tests,
+including rotation rejection during an active case and successful rotation
+after settlement. Code is in commit
+`be0695353de44e3aa47ae86bdd0fdf2d7fc0336b`. Full-suite and source-bound CI for
+this commit are pending.
