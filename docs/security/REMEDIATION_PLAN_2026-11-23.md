@@ -356,3 +356,51 @@ The standalone Sew Core candidate remains limited to its pinned 13-artifact
 bundle and supported deployment graph. Its 219-byte runtime margin is small:
 any Solidity change requires a new size check, artifact root, and qualification.
 Do not infer full-protocol readiness from its tests or bundle.
+
+### Independent main review follow-up (2026-11-30)
+
+The latest independent review targeted source revision
+`de8559e21443c41335049cfdf3011e0f226fac9f` and identified SR-01 through SR-10.
+The following first remediation group is code-remediated in commit
+`527032613b4670818ab22a732270d0466a1c0237`:
+
+- **SR-01 — workflow-bound incentive module:** BaseEscrow now passes the
+  creation-snapshotted incentive module to the DRM when a dispute opens. The
+  DRM binds that address, including an explicitly absent module, to the
+  `(escrowContract, workflowId)` and routes assignment, decision, timeout,
+  bond-disposition, and finalization hooks through that binding. Rotation of
+  the global default for future workflows no longer redirects an existing
+  escrow's appeal bond lifecycle.
+- **SR-02 — zero-cost appeal semantics:** each successful appeal transition
+  records whether its quote required a nonzero bond. A later round settles a
+  bond only when that exact transition required one. This also handles enabled
+  cost configurations whose calculated amount is zero. A nonzero bond quote
+  fails closed if the workflow has no bound incentive module.
+
+`test/foundry/core/AppealObligationContinuity.t.sol` contains one regression
+for each finding. Before the production fix, both tests failed: SR-01 reverted
+when the replacement global module could not find the snapshot module's bond;
+SR-02 reverted when the BondLedger adapter was asked to settle an absent bond.
+After the fix, the focused file passed all 22 tests (20 inherited lifecycle
+tests plus 2 new regressions), with 0 failures and 0 skips. Formatting checks
+passed. This is local focused evidence only; the full suite, source-bound
+hosted CI, fresh artifact root, Monad rehearsal, and independent review of the
+new exact source/artifact candidate remain pending.
+
+| Finding | Current disposition |
+|---|---|
+| SR-01 — incentive rotation before dispute opening | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
+| SR-02 — zero-cost appeal bond settlement | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
+| SR-03 — incentive-side resolution-module rotation | Pending; protect outstanding incentive obligations against changing or removing the authorized DRM. |
+| SR-04 — BondLedger inherited role removal paths | Pending; enforce pending-obligation checks at common revocation and renunciation boundaries. |
+| SR-05 — escrow deregistration with outstanding obligations | Pending; block new exposure while preserving completion paths until liabilities reach zero. |
+| SR-06 — capability and configuration-root enforcement | Pending; execute assertions against deployed state and bind them to all selectable configurations/dependencies. |
+| SR-07 — replaceable admin facet trust boundary | Pending; specify hash, storage, selector, and governance acceptance checks. |
+| SR-08 — forfeiture policy | Pending; distinguish merits losses from infrastructure failure and mutual/timeout closure. |
+| SR-09 — DR v3 economics | Separate profile remains blocked; mixed-token exposure and funded vindication redemption are unresolved. |
+| SR-10 — yield qualification | Separate profile remains blocked pending compromised-dependency, liquidity-shortfall, and shared-vault recovery qualification. |
+
+The broader 2026-11-30 review also calls for a cross-contract obligation-
+continuity invariant and Monad-native deployment rehearsal. These are not
+closed by the SR-01/SR-02 implementation. No deployment was attempted, and no
+real-value custody or security acceptance is implied.
