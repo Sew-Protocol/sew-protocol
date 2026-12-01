@@ -139,6 +139,9 @@ abstract contract DRMStorageBase is DecentralizedResolverStructs {
     mapping(address => mapping(uint256 => IIncentiveModule)) public workflowIncentiveModule;
     mapping(address => mapping(uint256 => bool)) public workflowIncentiveModuleBound;
     mapping(address => mapping(uint256 => mapping(uint8 => bool))) public workflowAppealBondRequired;
+    // Per-escrow obligation count used to preserve lifecycle callbacks during
+    // deregistration. Append-only for proxy storage compatibility.
+    mapping(address => uint256) public activeDisputeCountByEscrow;
 
     function _resolutionConfig(address escrowContract, uint256 workflowId)
         internal

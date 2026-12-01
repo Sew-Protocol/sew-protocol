@@ -852,6 +852,7 @@ contract DecentralizedResolutionModule is
         dm.status = DisputeStatus.Open;
         dm.resolverAtRound[0] = resolver;
         activeDisputeCount++;
+        activeDisputeCountByEscrow[escrowContract]++;
         dm.assignedAt = block.timestamp;
         dm.resolveBy = block.timestamp + _resolutionConfig(escrowContract, workflowId).resolveDeadlines[0];
         dm.categoryKey = categoryKey;
@@ -964,6 +965,7 @@ contract DecentralizedResolutionModule is
         dm.status = DisputeStatus.Open;
         dm.resolverAtRound[0] = resolver;
         activeDisputeCount++;
+        activeDisputeCountByEscrow[escrowContract]++;
         dm.assignedAt = block.timestamp;
         dm.resolveBy = block.timestamp + _resolutionConfig(escrowContract, workflowId).resolveDeadlines[0];
         dm.categoryKey = cat;
@@ -1134,7 +1136,7 @@ contract DecentralizedResolutionModule is
         delete workflowStakeResolver[escrowContract][workflowId];
         _clearKlerosHandoff(escrowContract, workflowId);
         dm.status = DisputeStatus.Final;
-        _decrementActiveDisputeCount();
+        _decrementActiveDisputeCount(escrowContract);
         ResolutionOutcome finalDecision = dm.decisionAtRound[dm.currentRound];
         uint8 finalRound = dm.currentRound;
 
@@ -1180,7 +1182,7 @@ contract DecentralizedResolutionModule is
         _clearKlerosHandoff(escrowContract, workflowId);
 
         dm.status = DisputeStatus.Final;
-        _decrementActiveDisputeCount();
+        _decrementActiveDisputeCount(escrowContract);
         uint8 finalRound = dm.currentRound;
 
         IIncentiveModule workflowIncentives = _incentiveModuleFor(escrowContract, workflowId);
@@ -1238,7 +1240,7 @@ contract DecentralizedResolutionModule is
             workflowIncentives.onDisputeFinalized(workflowId, escrowContract, dm.currentRound, ResolutionOutcome.NONE);
         }
         dm.status = DisputeStatus.Final;
-        _decrementActiveDisputeCount();
+        _decrementActiveDisputeCount(escrowContract);
 
         if (escrowContract.code.length != 0) {
             IResolverAssignmentCallback(escrowContract)
@@ -1381,13 +1383,15 @@ contract DecentralizedResolutionModule is
                 workflowIncentives.onDisputeFinalized(workflowId, escrowContract, currentRound, ResolutionOutcome.NONE);
             }
             dm.status = DisputeStatus.Final;
-            _decrementActiveDisputeCount();
+            _decrementActiveDisputeCount(escrowContract);
         }
     }
 
-    function _decrementActiveDisputeCount() internal {
+    function _decrementActiveDisputeCount(address escrowContract) internal {
         if (activeDisputeCount == 0) revert ActiveDisputeCounterUnderflow();
+        if (activeDisputeCountByEscrow[escrowContract] == 0) revert ActiveDisputeCounterUnderflow();
         activeDisputeCount--;
+        activeDisputeCountByEscrow[escrowContract]--;
     }
 
     function _requiredStakeForWorkflow(address escrowContract, uint256 workflowId) internal view returns (uint256) {

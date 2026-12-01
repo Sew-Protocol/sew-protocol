@@ -41,6 +41,7 @@ contract DRMAdminFacet is SlowLaneQueueActivate, AccessControl, ReentrancyGuard,
     error InvalidRoutingPolicy(bytes32 algorithmId, uint256 algorithmVersion);
     error InvalidRoutingMode(uint8 weightingMode, uint8 categoryRouteBehavior);
     error ModuleRotationDuringActiveDisputes(uint256 activeDisputeCount);
+    error EscrowHasActiveDisputes(address escrowContract, uint256 activeDisputeCount);
 
     // ============ Events ============
     event AdminFacetUpdated(address indexed oldFacet, address indexed newFacet);
@@ -465,6 +466,8 @@ contract DRMAdminFacet is SlowLaneQueueActivate, AccessControl, ReentrancyGuard,
 
     function unregisterEscrowContract(address c) external onlyRole(ROLE_TIMELOCK) {
         if (c == address(0)) revert ZeroAddress('escrowContract');
+        uint256 active = activeDisputeCountByEscrow[c];
+        if (active != 0) revert EscrowHasActiveDisputes(c, active);
         registeredEscrowContracts[c] = false;
         emit EscrowContractUnregistered(c);
     }

@@ -269,12 +269,40 @@ contract ResolverIncentiveModuleComprehensiveTest is Test {
     }
 
     function test_UnregisterEscrow() public {
+        vm.mockCall(
+            escrow,
+            abi.encodeWithSignature("activeDisputeCountByEscrow(address)", escrow),
+            abi.encode(uint256(0))
+        );
         vm.prank(timelock);
         incentiveModule.unregisterEscrowContract(escrow);
 
         vm.prank(escrow);
         vm.expectRevert(abi.encodeWithSignature("NotRegisteredEscrowContract(address)", escrow));
         incentiveModule.recordEscrowFee(1, escrow, address(token), 100 ether);
+    }
+
+    function test_UnregisterEscrowBlockedWhileItsDisputeIsActive() public {
+        vm.mockCall(
+            escrow,
+            abi.encodeWithSignature("activeDisputeCountByEscrow(address)", escrow),
+            abi.encode(uint256(1))
+        );
+        vm.prank(timelock);
+        vm.expectRevert(abi.encodeWithSignature("EscrowHasActiveDisputes(address,uint256)", escrow, 1));
+        incentiveModule.unregisterEscrowContract(escrow);
+
+        assertTrue(incentiveModule.registeredEscrowContracts(escrow));
+    }
+
+    function test_UnregisterEscrowFailsClosedWhenObligationQueryIsUnavailable() public {
+        vm.prank(timelock);
+        vm.expectRevert(
+            abi.encodeWithSignature("ResolutionModuleObligationsUnavailable(address)", address(escrow))
+        );
+        incentiveModule.unregisterEscrowContract(escrow);
+
+        assertTrue(incentiveModule.registeredEscrowContracts(escrow));
     }
 
     function test_onDisputeResolved_InsufficientBalance() public {

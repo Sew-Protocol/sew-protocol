@@ -12,6 +12,7 @@ import "../../../../packages/sew-core/contracts/types/EscrowTypes.sol"; // For A
 
 interface IResolutionModuleObligationCount {
     function activeDisputeCount() external view returns (uint256);
+    function activeDisputeCountByEscrow(address escrowContract) external view returns (uint256);
 }
 
 // Custom errors for gas efficiency
@@ -56,6 +57,7 @@ error MissingPaymentPolicySnapshot(address escrowContract, uint256 workflowId);
 error PaymentLibraryCodeChanged(address paymentLibrary, bytes32 expectedCodeHash, bytes32 actualCodeHash);
 error ResolutionModuleHasActiveDisputes(address resolutionModule, uint256 activeDisputeCount);
 error ResolutionModuleObligationsUnavailable(address resolutionModule);
+error EscrowHasActiveDisputes(address escrowContract, uint256 activeDisputeCount);
 
 /**
  * @title ResolverIncentiveModule
@@ -879,6 +881,19 @@ contract ResolverIncentiveModule is IIncentiveModule, AccessControl, ReentrancyG
      * @param escrowContract Address of escrow contract
      */
     function unregisterEscrowContract(address escrowContract) external onlyRole(ROLE_TIMELOCK) {
+        if (resolutionModule != address(0)) {
+            (bool success, bytes memory returnData) = resolutionModule.staticcall(
+                abi.encodeWithSelector(
+                    IResolutionModuleObligationCount.activeDisputeCountByEscrow.selector,
+                    escrowContract
+                )
+            );
+            if (!success || returnData.length != 32) {
+                revert ResolutionModuleObligationsUnavailable(resolutionModule);
+            }
+            uint256 active = abi.decode(returnData, (uint256));
+            if (active != 0) revert EscrowHasActiveDisputes(escrowContract, active);
+        }
         registeredEscrowContracts[escrowContract] = false;
         emit EscrowContractUnregistered(escrowContract);
     }
