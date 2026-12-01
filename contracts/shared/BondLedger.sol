@@ -56,9 +56,28 @@ contract BondLedger is IBondLedger, AccessControl, ReentrancyGuard {
     }
 
     function removeAuthorizedCaller(address caller) external onlyRole(ROLE_TIMELOCK) {
-        uint256 pendingCount = pendingBondsByOperator[caller];
-        if (pendingCount != 0) revert AuthorizedCallerHasPendingBonds(caller, pendingCount);
+        _requireNoPendingOperatorBonds(AUTHORIZED_CALLER, caller);
         _revokeRole(AUTHORIZED_CALLER, caller);
+    }
+
+    /// @dev Apply the outstanding-position guard to AccessControl's generic
+    ///      revocation path as well as the named operator-management helper.
+    function revokeRole(bytes32 role, address account) public override onlyRole(getRoleAdmin(role)) {
+        _requireNoPendingOperatorBonds(role, account);
+        _revokeRole(role, account);
+    }
+
+    /// @dev An operator cannot renounce its authority while BondLedger still
+    ///      relies on it to settle any position it opened.
+    function renounceRole(bytes32 role, address callerConfirmation) public override {
+        _requireNoPendingOperatorBonds(role, callerConfirmation);
+        super.renounceRole(role, callerConfirmation);
+    }
+
+    function _requireNoPendingOperatorBonds(bytes32 role, address account) internal view {
+        if (role != AUTHORIZED_CALLER) return;
+        uint256 pendingCount = pendingBondsByOperator[account];
+        if (pendingCount != 0) revert AuthorizedCallerHasPendingBonds(account, pendingCount);
     }
 
     function postBond(

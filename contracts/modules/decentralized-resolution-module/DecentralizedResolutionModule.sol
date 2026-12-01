@@ -662,10 +662,11 @@ contract DecentralizedResolutionModule is
         DisputeMetadata storage dm = disputeMetadata[escrowContract][workflowId];
         uint8 toRound = quote.successorRound;
         IIncentiveModule workflowIncentives = _incentiveModuleFor(escrowContract, workflowId);
-        if (quote.baseBondAmount != 0 && address(workflowIncentives) == address(0)) {
-            revert("Appeal bond incentive module unavailable");
-        }
-        workflowAppealBondRequired[escrowContract][workflowId][quote.predecessorRound] = quote.baseBondAmount != 0;
+        // Escrows with a positive bond quote are rejected by EscrowDisputeLogic
+        // when their creation snapshot has no incentive module. Keep direct DRM
+        // transitions usable for DR v1 integrations, which have no bond adapter.
+        workflowAppealBondRequired[escrowContract][workflowId][quote.predecessorRound] =
+            quote.baseBondAmount != 0 && address(workflowIncentives) != address(0);
         address nextRes = quote.successorResolver;
         bool externalArbitrationRound = toRound == MAX_ROUND;
         if (nextRes == address(0)) revert ResolverInactive(nextRes);

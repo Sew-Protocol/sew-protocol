@@ -265,6 +265,30 @@ contract BondLedgerTest is Test {
         assertFalse(ledger.hasRole(ledger.AUTHORIZED_CALLER(), authorized));
     }
 
+    function test_genericRoleRevocationCannotRemoveOperatorWithPendingBonds() public {
+        _postBond();
+        bytes32 authorizedCallerRole = ledger.AUTHORIZED_CALLER();
+
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(BondLedger.AuthorizedCallerHasPendingBonds.selector, authorized, 1));
+        ledger.revokeRole(authorizedCallerRole, authorized);
+
+        assertTrue(ledger.hasRole(authorizedCallerRole, authorized));
+        assertEq(ledger.pendingBondsByOperator(authorized), 1);
+    }
+
+    function test_operatorCannotRenounceRoleWithPendingBonds() public {
+        _postBond();
+        bytes32 authorizedCallerRole = ledger.AUTHORIZED_CALLER();
+
+        vm.prank(authorized);
+        vm.expectRevert(abi.encodeWithSelector(BondLedger.AuthorizedCallerHasPendingBonds.selector, authorized, 1));
+        ledger.renounceRole(authorizedCallerRole, authorized);
+
+        assertTrue(ledger.hasRole(authorizedCallerRole, authorized));
+        assertEq(ledger.pendingBondsByOperator(authorized), 1);
+    }
+
     function test_authorizedCallerCannotSettleAnotherOperatorsPosition() public {
         address otherAuthorized = makeAddr('other-authorized');
         vm.prank(admin);

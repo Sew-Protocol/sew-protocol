@@ -392,7 +392,7 @@ new exact source/artifact candidate remain pending.
 | SR-01 — incentive rotation before dispute opening | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
 | SR-02 — zero-cost appeal bond settlement | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
 | SR-03 — incentive-side resolution-module rotation | Code-remediated in `be0695353de44e3aa47ae86bdd0fdf2d7fc0336b`; rotation is blocked while the DRM reports active disputes and tested after terminal closure. |
-| SR-04 — BondLedger inherited role removal paths | Pending; enforce pending-obligation checks at common revocation and renunciation boundaries. |
+| SR-04 — BondLedger inherited role removal paths | Code-remediated in the current working change: generic `revokeRole` and operator `renounceRole` now reject removal while the operator has pending positions; focused BondLedger suite passes 27/27. Commit and source-bound CI are pending. |
 | SR-05 — escrow deregistration with outstanding obligations | Pending; block new exposure while preserving completion paths until liabilities reach zero. |
 | SR-06 — capability and configuration-root enforcement | Pending; execute assertions against deployed state and bind them to all selectable configurations/dependencies. |
 | SR-07 — replaceable admin facet trust boundary | Pending; specify hash, storage, selector, and governance acceptance checks. |
