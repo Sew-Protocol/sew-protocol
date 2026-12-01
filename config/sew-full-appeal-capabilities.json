@@ -42,7 +42,9 @@
     "adminFacet": {
       "storageLayoutId": "SEW_DRM_ADMIN_FACET_STORAGE_V1",
       "runtimeCodeHashPinned": true,
+      "expectedRuntimeCodeHash": "0x1b4ea251a4962326dff72a099c4b9ec6438244a54cc48846e45923382514a95d",
       "permittedSelectorSetPinned": true,
+      "permittedSelectorSetHash": "0x362895ca5c1867004c5abe56be0d47f0965d74bcc846e50047bef49e58946fc0",
       "replacementRequiresTimelock": true
     },
     "invalidateOn": [

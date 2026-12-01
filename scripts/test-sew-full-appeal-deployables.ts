@@ -2,6 +2,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { Interface, keccak256, toUtf8Bytes } from 'ethers';
 import { exportDeployables } from './_lib/deployables/export';
 import { validateDeployables } from './_lib/deployables/validate';
 import { loadAllowlist } from './_lib/deployables/allowlist';
@@ -32,7 +33,9 @@ const capabilities = JSON.parse(fs.readFileSync(
     adminFacet: {
       storageLayoutId: string;
       runtimeCodeHashPinned: boolean;
+      expectedRuntimeCodeHash: string;
       permittedSelectorSetPinned: boolean;
+      permittedSelectorSetHash: string;
       replacementRequiresTimelock: boolean;
     };
     invalidateOn: string[];
@@ -143,10 +146,21 @@ function main(): void {
     const secondArtifact = fs.readFileSync(path.join(secondDir, 'artifacts', `${entry.artifactName}.json`));
     assert(sha256HexOfBuffer(firstArtifact) === sha256HexOfBuffer(secondArtifact),
       `independent artifact bytes differ for ${entry.artifactName}`);
-    const exported = JSON.parse(firstArtifact.toString('utf8')) as { deployedBytecode: string };
+    const exported = JSON.parse(firstArtifact.toString('utf8')) as { abi: unknown[]; deployedBytecode: string };
     const runtimeBytes = (exported.deployedBytecode.replace(/^0x/, '').length / 2);
     assert(runtimeBytes <= capabilities.maxRuntimeBytes,
       `${entry.artifactName} runtime is ${runtimeBytes} bytes; configured ${capabilities.targetNetwork} limit is ${capabilities.maxRuntimeBytes}`);
+    if (entry.contractName === 'DRMAdminFacet') {
+      const selectors = new Interface(exported.abi as never[]).fragments
+        .filter((fragment) => fragment.type === 'function')
+        .map((fragment) => fragment.selector)
+        .sort();
+      assert(keccak256(exported.deployedBytecode) === capabilities.runtimeQualification.adminFacet.expectedRuntimeCodeHash,
+        'DRM admin facet runtime code hash differs from the approved profile pin');
+      assert(keccak256(toUtf8Bytes(selectors.join(''))) ===
+        capabilities.runtimeQualification.adminFacet.permittedSelectorSetHash,
+      'DRM admin facet ABI selector set differs from the approved profile pin');
+    }
   }
 
   console.log(
