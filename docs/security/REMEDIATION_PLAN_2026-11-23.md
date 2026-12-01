@@ -395,7 +395,7 @@ new exact source/artifact candidate remain pending.
 | SR-04 — BondLedger inherited role removal paths | Code-remediated in `97a3ea689741ec82e1bbe7ad5562b7ded904b625`: generic `revokeRole` and operator `renounceRole` reject removal while the operator has pending positions. BondLedger suite passes 27/27; the two previously failing DR v1 fuzz regressions pass at 256 runs each. Source-bound CI is running; the local full-suite attempt was stopped after 14 minutes with compilation still reporting 101 files. |
 | SR-05 — escrow deregistration with outstanding obligations | Code-remediated in `779f3fc0ac2ff077a60885588622a0a7e31cf039`: append-only per-escrow active-dispute accounting blocks deregistration in both DRM and incentive registries until terminal callbacks complete, while unrelated escrows remain removable. Lifecycle suite passes 23/23; unregister-specific suite passes 3/3, including fail-closed behavior when the DRM count is unavailable. Source-bound CI is pending. |
 | SR-06 — capability and configuration-root enforcement | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`: capability metadata requires a root over all selectable configs, runtime code hashes, authorities, and escrow snapshots, with invalidation events. The current 20-artifact candidate passed the deployables gate at bundle root `52c9752315c41787b84ee4dfc2c80db9a5bf33873d87f68c9c459a8921585212`. Deployment-runner live assertions and root generation remain pending. |
-| SR-07 — replaceable admin facet trust boundary | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`, `6e66401b` and `75b7751c`: DRM rejects code-less or storage-layout-incompatible admin facets; the profile pins the expected facet runtime hash and sorted ABI selector-set hash, and the artifact gate checks both. The current full-appeal artifact gate passes. Focused facet suite previously passed 5/5. Live deployed-code verification and deployment-time Timelock acceptance remain pending. |
+| SR-07 — replaceable admin facet trust boundary | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`, `6e66401b`, `75b7751c` and `5b965cc1`: DRM rejects code-less or storage-layout-incompatible admin facets; the profile pins the expected facet runtime hash and sorted ABI selector-set hash, and the artifact gate checks both. The current full-appeal artifact gate passes with root `80f3c4aca42a61a182b9a9b29d6314556661b22ef23f613c64071be66a59b7b1`. Focused facet suite previously passed 5/5. Live deployed-code verification and deployment-time Timelock acceptance remain pending. |
 | SR-08 — forfeiture policy | Code-remediated in `5f05d3b7e802eb5c2a48e816e485ed7dc1af6891`: `ResolutionOutcome.NONE` finalization refunds still-pending appeal bonds; merits finalization retains the existing forfeiture policy. BondLedger differential suite passes 13/13 and bond behavior suite passes 15/15. Source-bound CI is pending. |
 | SR-09 — DR v3 economics | Separate profile remains blocked; mixed-token exposure and funded vindication redemption are unresolved. |
 | SR-10 — yield qualification | Separate profile remains blocked pending compromised-dependency, liquidity-shortfall, and shared-vault recovery qualification. |
@@ -439,7 +439,10 @@ obligation count is zero. The Full Appeal profile still requires the DRM
 slashing-module address to be zero; this change enables future DR v3 wiring but
 does not qualify its economics or deployment. The admin-facet runtime and
 selector pins have been refreshed for the new candidate; deployment-runner
-configuration and live role/readback checks remain pending.
+configuration and live role/readback checks remain pending. Code is in commit
+`5b965cc1c322e8336f35b5a944db39eede31b2f6`; the clean 20-artifact Full Appeal
+candidate passed its artifact gate at root
+`80f3c4aca42a61a182b9a9b29d6314556661b22ef23f613c64071be66a59b7b1`.
 
 **Focused requalification (2026-12-01):** On the current source parent
 `415b59a37418d90b4b5c0a0e5824413af737b3ea`,
