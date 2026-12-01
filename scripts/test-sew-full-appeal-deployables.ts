@@ -151,10 +151,9 @@ function main(): void {
     assert(runtimeBytes <= capabilities.maxRuntimeBytes,
       `${entry.artifactName} runtime is ${runtimeBytes} bytes; configured ${capabilities.targetNetwork} limit is ${capabilities.maxRuntimeBytes}`);
     if (entry.contractName === 'DRMAdminFacet') {
-      const selectors = new Interface(exported.abi as never[]).fragments
-        .filter((fragment) => fragment.type === 'function')
-        .map((fragment) => fragment.selector)
-        .sort();
+      const selectors: string[] = [];
+      new Interface(exported.abi as never[]).forEachFunction((fragment) => selectors.push(fragment.selector));
+      selectors.sort();
       assert(keccak256(exported.deployedBytecode) === capabilities.runtimeQualification.adminFacet.expectedRuntimeCodeHash,
         'DRM admin facet runtime code hash differs from the approved profile pin');
       assert(keccak256(toUtf8Bytes(selectors.join(''))) ===
