@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "profile": "sew-dr-v3",
+  "packageName": "@sew/deployables",
+  "bundleVersion": "0.3.0",
+  "targetNetwork": "Monad Testnet",
+  "maxRuntimeBytes": 131072,
+  "maxInitcodeBytes": 262144,
+  "deploymentExecutable": false,
+  "qualificationStatus": "blocked",
+  "capabilities": {
+    "internalResolverAppeals": true,
+    "bondLedgerCustody": true,
+    "drV3Staking": true,
+    "drV3Slashing": true,
+    "insurancePool": true,
+    "externalArbitration": false,
+    "yieldCustody": false,
+    "prfAdjudication": false
+  },
+  "requiredArtifacts": [
+    "ResolverStakingModule",
+    "ResolverSlashingModule",
+    "InsurancePoolVault"
+  ],
+  "excludedArtifacts": [
+    "KlerosArbitrableProxy",
+    "AaveYieldModule",
+    "BondedPRFModule"
+  ],
+  "externalDependencies": {
+    "existingTimelock": { "reuse": true, "address": null, "runtimeCodeHash": null },
+    "existingSewGovernanceToken": { "reuse": true, "address": null, "runtimeCodeHash": null },
+    "stableToken": { "address": null, "runtimeCodeHash": null, "decimals": null },
+    "chainId": 10143
+  },
+  "requiredPostDeployAssertions": [
+    { "target": "DecentralizedResolutionModule", "getter": "stakingModule()", "equals": "ResolverStakingModule" },
+    { "target": "DecentralizedResolutionModule", "getter": "slashingModule()", "equals": "ResolverSlashingModule" },
+    { "target": "DecentralizedResolutionModule", "getter": "incentiveModule()", "equals": "ResolverIncentiveModuleV2BondLedger" },
+    { "target": "DecentralizedResolutionModule", "getter": "externalResolver()", "equalsZero": true },
+    { "target": "ResolverStakingModule", "getter": "resolutionModule()", "equals": "DecentralizedResolutionModule" },
+    { "target": "ResolverStakingModule", "getter": "slashingModule()", "equals": "ResolverSlashingModule" },
+    { "target": "ResolverSlashingModule", "getter": "stakingModule()", "equals": "ResolverStakingModule" },
+    { "target": "ResolverSlashingModule", "getter": "insurancePoolVault()", "equals": "InsurancePoolVault" },
+    { "target": "ModuleSnapshotRegistry", "getter": "getModule(escrow, YIELD_GEN)", "equalsZero": true },
+    { "target": "BondLedger", "getter": "hasRole(AUTHORIZED_CALLER,ResolverIncentiveModuleV2BondLedger)", "equals": true },
+    { "target": "DecentralizedResolutionModule", "getter": "hasRole(ROLE_TIMELOCK,existingTimelock)", "equals": true },
+    { "target": "ResolverStakingModule", "getter": "hasRole(ROLE_TIMELOCK,existingTimelock)", "equals": true },
+    { "target": "ResolverSlashingModule", "getter": "hasRole(ROLE_TIMELOCK,existingTimelock)", "equals": true },
+    { "target": "InsurancePoolVault", "getter": "hasRole(ROLE_TIMELOCK,existingTimelock)", "equals": true },
+    { "target": "ResolverStakingModule", "getter": "hasRole(ROLE_RESOLUTION_MODULE,DecentralizedResolutionModule)", "equals": true },
+    { "target": "ResolverStakingModule", "getter": "hasRole(ROLE_SLASHING_MODULE,ResolverSlashingModule)", "equals": true },
+    { "target": "ResolverSlashingModule", "getter": "hasRole(ROLE_RESOLUTION_MODULE,DecentralizedResolutionModule)", "equals": true },
+    { "target": "InsurancePoolVault", "getter": "hasRole(ROLE_SLASHING_MODULE,ResolverSlashingModule)", "equals": true }
+  ],
+  "blockedReasons": [
+    "Mixed-token resolver exposure lacks independent economic qualification.",
+    "Vindication receivables have no funded redemption path.",
+    "Existing Timelock, SEW token, stable token, chain ID, and their runtime identities are not bound to a Monad deployment profile.",
+    "Deployment-runner live assertions, complete role readbacks, and runtime configuration-root generation are not integrated."
+  ],
+  "runtimeQualification": {
+    "schema": "sew-dr-v3-runtime-qualification.v1",
+    "configurationRootDomain": "SEW_DR_V3_RUNTIME_CONFIGURATION_V1",
+    "adminFacet": {
+      "storageLayoutId": "SEW_DRM_ADMIN_FACET_STORAGE_V1",
+      "expectedRuntimeCodeHash": "0xdb77b214326547109bad701fc830fab4fffbb43fb0a0e89622231bc3efb6daf5",
+      "permittedSelectorSetHash": "0xc894021e5f197397cefdc68160ce794b73595279e208183488a689fd58520d9e"
+    },
+    "includeAllSelectableResolutionConfigs": true,
+    "includeContractRuntimeCodeHashes": true,
+    "includeAuthorityMatrix": true,
+    "includeEscrowModuleSnapshots": true,
+    "includeStakingAndSlashingParameters": true,
+    "includeExternalTokenIdentities": true,
+    "invalidateOn": [
+      "ResolutionConfigPublished",
+      "ResolutionConfigActivated",
+      "ResolutionConfigSelectableSet",
+      "AdminFacetUpdated",
+      "IncentiveModuleUpdated",
+      "StakingModuleUpdated",
+      "SlashingModuleUpdated",
+      "ExternalResolverUpdated"
+    ]
+  }
+}
