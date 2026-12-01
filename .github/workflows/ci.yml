@@ -68,6 +68,11 @@ jobs:
         env:
           GIT_SHA: ${{ github.sha }}
 
+      - name: DR v3 artifact profile qualification
+        run: pnpm deployables:test:sew-dr-v3
+        env:
+          GIT_SHA: ${{ github.sha }}
+
       - name: Export full-appeal review bundle
         run: >-
           pnpm deployables:export --
