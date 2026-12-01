@@ -173,6 +173,9 @@ contract ResolverIncentiveModuleV2BondLedger is ResolverIncentiveModule {
         uint8 finalRound,
         ResolutionOutcome finalDecision
     ) external override onlyResolutionModule {
+        // Infrastructure, timeout, and mutual-agreement closures do not
+        // establish an adverse merits outcome: refund any still-pending bond.
+        // A merits-finalized case retains the protocol's forfeiture policy.
         for (uint8 round = 0; round <= finalRound; round++) {
             bytes32 bondId = _bondId(escrowContract, workflowId, round);
             if (!bondLedger.hasBond(bondId)) continue;
@@ -180,15 +183,26 @@ contract ResolverIncentiveModuleV2BondLedger is ResolverIncentiveModule {
             if (uint8(pos.status) != uint8(IBondLedger.BondStatus.PENDING)) continue;
 
             IBondLedger.Allocation[] memory allocs = new IBondLedger.Allocation[](1);
-            allocs[0] = IBondLedger.Allocation(FORFEIT_DESTINATION, pos.principal);
-            bondLedger.settleBond(
-                bondId, allocs, IBondLedger.SettlementKind.FORFEIT,
-                IBondLedger.DispositionCauseType.DISPUTE_FINALIZED,
-                keccak256(abi.encode("DISPUTE_FINALIZED", escrowContract, workflowId, finalRound, finalDecision))
+            bytes32 causeRoot = keccak256(
+                abi.encode("DISPUTE_FINALIZED", escrowContract, workflowId, finalRound, finalDecision)
             );
-
-            totalBondsForfeited += pos.principal;
-            emit AppealBondForfeited(workflowId, round, pos.principal, pos.asset, 'Finalize cleanup');
+            if (finalDecision == ResolutionOutcome.NONE) {
+                allocs[0] = IBondLedger.Allocation(pos.payer, pos.principal);
+                bondLedger.settleBond(
+                    bondId, allocs, IBondLedger.SettlementKind.REFUND,
+                    IBondLedger.DispositionCauseType.DISPUTE_FINALIZED, causeRoot
+                );
+                totalBondsRefunded += pos.principal;
+                emit AppealBondRefundClaimable(workflowId, round, pos.payer, pos.principal, pos.asset);
+            } else {
+                allocs[0] = IBondLedger.Allocation(FORFEIT_DESTINATION, pos.principal);
+                bondLedger.settleBond(
+                    bondId, allocs, IBondLedger.SettlementKind.FORFEIT,
+                    IBondLedger.DispositionCauseType.DISPUTE_FINALIZED, causeRoot
+                );
+                totalBondsForfeited += pos.principal;
+                emit AppealBondForfeited(workflowId, round, pos.principal, pos.asset, "Finalize cleanup");
+            }
         }
     }
 

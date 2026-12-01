@@ -396,7 +396,7 @@ new exact source/artifact candidate remain pending.
 | SR-05 — escrow deregistration with outstanding obligations | Code-remediated in `779f3fc0ac2ff077a60885588622a0a7e31cf039`: append-only per-escrow active-dispute accounting blocks deregistration in both DRM and incentive registries until terminal callbacks complete, while unrelated escrows remain removable. Lifecycle suite passes 23/23; unregister-specific suite passes 3/3, including fail-closed behavior when the DRM count is unavailable. Source-bound CI is pending. |
 | SR-06 — capability and configuration-root enforcement | Pending; execute assertions against deployed state and bind them to all selectable configurations/dependencies. |
 | SR-07 — replaceable admin facet trust boundary | Pending; specify hash, storage, selector, and governance acceptance checks. |
-| SR-08 — forfeiture policy | Pending; distinguish merits losses from infrastructure failure and mutual/timeout closure. |
+| SR-08 — forfeiture policy | Code-remediated in the current working change: `ResolutionOutcome.NONE` finalization refunds still-pending appeal bonds; merits finalization retains the existing forfeiture policy. BondLedger differential suite passes 13/13 and bond behavior suite passes 15/15. Commit and source-bound CI are pending. |
 | SR-09 — DR v3 economics | Separate profile remains blocked; mixed-token exposure and funded vindication redemption are unresolved. |
 | SR-10 — yield qualification | Separate profile remains blocked pending compromised-dependency, liquidity-shortfall, and shared-vault recovery qualification. |
 

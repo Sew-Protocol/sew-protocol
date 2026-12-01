@@ -1605,15 +1605,15 @@ contract ResolverIncentiveModule is IIncentiveModule, AccessControl, ReentrancyG
     /**
      * @notice Clean up outstanding bonds when a dispute is finalized.
      * @dev Any bond posted for a round <= finalRound that was never distributed
-     *      is forfeited to the protocol. This prevents bonds from being stuck
-     *      indefinitely when the dispute ends without going through the full
-     *      reversal/appeal path for every bonded round.
+     *      is refunded when the dispute closes without a merits decision
+     *      (ResolutionOutcome.NONE). If a merits decision exists, leftover
+     *      undistributed bonds are forfeited to the protocol.
      */
     function onDisputeFinalized(
         uint256 workflowId,
         address escrowContract,
         uint8 finalRound,
-        ResolutionOutcome /* finalDecision */
+        ResolutionOutcome finalDecision
     )
         external
         virtual
@@ -1627,9 +1627,13 @@ contract ResolverIncentiveModule is IIncentiveModule, AccessControl, ReentrancyG
                 bond.distributed = true;
                 uint256 amount = bond.amount;
                 bond.amount = 0;
-                totalBondsForfeited += amount;
-                forfeitedBondReserve[bond.token] += amount;
-                emit AppealBondForfeited(workflowId, round, amount, bond.token, "Finalize cleanup");
+                if (finalDecision == ResolutionOutcome.NONE) {
+                    _refundBond(workflowId, escrowContract, round, bond, amount);
+                } else {
+                    totalBondsForfeited += amount;
+                    forfeitedBondReserve[bond.token] += amount;
+                    emit AppealBondForfeited(workflowId, round, amount, bond.token, "Finalize cleanup");
+                }
             }
         }
     }

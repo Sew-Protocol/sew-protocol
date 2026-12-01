@@ -232,6 +232,24 @@ contract BondLedgerDifferential is Test {
         _assertMetricsEqual(a, b);
     }
 
+    function test_diff_nonRulingFinalization_refundsPendingBond() public {
+        Stack memory a = _deploy(false);
+        Stack memory b = _deploy(true);
+
+        _postDirectBond(a);
+        _postDirectBond(b);
+        vm.prank(address(a.drm));
+        a.incentive.onDisputeFinalized(WID, address(a.escrow), 1, ResolutionOutcome.NONE);
+        vm.prank(address(b.drm));
+        b.incentive.onDisputeFinalized(WID, address(b.escrow), 1, ResolutionOutcome.NONE);
+
+        assertEq(_refundClaimable(a, buyer), BOND, "legacy non-ruling close refunds bond");
+        assertEq(_refundClaimable(b, buyer), BOND, "BondLedger non-ruling close refunds bond");
+        assertEq(_forfeitedReserve(a), 0, "legacy non-ruling close does not forfeit");
+        assertEq(_forfeitedReserve(b), 0, "BondLedger non-ruling close does not forfeit");
+        _assertMetricsEqual(a, b);
+    }
+
     function test_diff_claims_moveFunds() public {
         Stack memory a = _deploy(false);
         Stack memory b = _deploy(true);
