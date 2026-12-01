@@ -394,8 +394,8 @@ new exact source/artifact candidate remain pending.
 | SR-03 — incentive-side resolution-module rotation | Code-remediated in `be0695353de44e3aa47ae86bdd0fdf2d7fc0336b`; rotation is blocked while the DRM reports active disputes and tested after terminal closure. |
 | SR-04 — BondLedger inherited role removal paths | Code-remediated in `97a3ea689741ec82e1bbe7ad5562b7ded904b625`: generic `revokeRole` and operator `renounceRole` reject removal while the operator has pending positions. BondLedger suite passes 27/27; the two previously failing DR v1 fuzz regressions pass at 256 runs each. Source-bound CI is running; the local full-suite attempt was stopped after 14 minutes with compilation still reporting 101 files. |
 | SR-05 — escrow deregistration with outstanding obligations | Code-remediated in `779f3fc0ac2ff077a60885588622a0a7e31cf039`: append-only per-escrow active-dispute accounting blocks deregistration in both DRM and incentive registries until terminal callbacks complete, while unrelated escrows remain removable. Lifecycle suite passes 23/23; unregister-specific suite passes 3/3, including fail-closed behavior when the DRM count is unavailable. Source-bound CI is pending. |
-| SR-06 — capability and configuration-root enforcement | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`: capability metadata requires a root over all selectable configs, runtime code hashes, authorities, and escrow snapshots, with invalidation events. The deployables gate passes with bundle root `b6ca06b74490f7f6a6683f95fe796a7065c1dae3635287a51e5fc49286ef5aa0`. Deployment-runner live assertions and root generation remain pending. |
-| SR-07 — replaceable admin facet trust boundary | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea` and the current qualification change: DRM rejects code-less or storage-layout-incompatible admin facets; the profile now pins the expected facet runtime hash and sorted ABI selector-set hash, and the artifact gate checks both. Focused facet suite passed 5/5. Live deployed-code verification and deployment-time Timelock acceptance remain pending. |
+| SR-06 — capability and configuration-root enforcement | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`: capability metadata requires a root over all selectable configs, runtime code hashes, authorities, and escrow snapshots, with invalidation events. The current 20-artifact candidate passed the deployables gate at bundle root `52c9752315c41787b84ee4dfc2c80db9a5bf33873d87f68c9c459a8921585212`. Deployment-runner live assertions and root generation remain pending. |
+| SR-07 — replaceable admin facet trust boundary | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`, `6e66401b` and `75b7751c`: DRM rejects code-less or storage-layout-incompatible admin facets; the profile pins the expected facet runtime hash and sorted ABI selector-set hash, and the artifact gate checks both. The current full-appeal artifact gate passes. Focused facet suite previously passed 5/5. Live deployed-code verification and deployment-time Timelock acceptance remain pending. |
 | SR-08 — forfeiture policy | Code-remediated in `5f05d3b7e802eb5c2a48e816e485ed7dc1af6891`: `ResolutionOutcome.NONE` finalization refunds still-pending appeal bonds; merits finalization retains the existing forfeiture policy. BondLedger differential suite passes 13/13 and bond behavior suite passes 15/15. Source-bound CI is pending. |
 | SR-09 — DR v3 economics | Separate profile remains blocked; mixed-token exposure and funded vindication redemption are unresolved. |
 | SR-10 — yield qualification | Separate profile remains blocked pending compromised-dependency, liquidity-shortfall, and shared-vault recovery qualification. |
@@ -422,7 +422,9 @@ this commit are pending.
 artifact and fails on mismatch. This closes the missing source/artifact pin,
 but does not establish that the live deployment runner checks the deployed
 facet or records Timelock acceptance; those checks remain pending in
-`protocol-deployments`.
+`protocol-deployments`. The gate passed on clean source commit
+`75b7751cdf5198b1e9462de7bf0bfe9f03cee8bc`, producing bundle root
+`52c9752315c41787b84ee4dfc2c80db9a5bf33873d87f68c9c459a8921585212`.
 
 **Focused requalification (2026-12-01):** On the current source parent
 `415b59a37418d90b4b5c0a0e5824413af737b3ea`,
