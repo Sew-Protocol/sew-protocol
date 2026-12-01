@@ -7,7 +7,7 @@
     "withOutsideDirectConsumers": 43,
     "withoutOutsideDirectConsumers": 10,
     "distinctOutsideContractConsumers": 25,
-    "distinctOutsideTestConsumers": 128,
+    "distinctOutsideTestConsumers": 129,
     "packageOwnedTestConsumers": 1
   },
   "sources": [
@@ -805,6 +805,7 @@
         "contracts/modules/decentralized-resolution-module/DRMStorageBase.sol",
         "contracts/modules/decentralized-resolution-module/analytics/ResolutionAnalytics.sol",
         "contracts/modules/decentralized-resolution-module/libraries/EscalationCostLibrary.sol",
+        "test/foundry/core/AppealObligationContinuity.t.sol",
         "test/foundry/core/AppealWindowEnforcement.t.sol",
         "test/foundry/core/BondCollector.t.sol",
         "test/foundry/core/ReentrancyProtection.t.sol",
