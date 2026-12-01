@@ -454,3 +454,17 @@ SR-01 creation-snapshot rotation case and the SR-02 zero-cost appeal case.
 rotation rejection during an active dispute and rotation after terminal
 closure. These are focused local results; they do not replace full-suite CI,
 independent review, deployment-runner qualification, or Monad rehearsal.
+
+**Separate DR v3 profile preparation (2026-12-01):** Added a dedicated 23-artifact
+Monad Testnet profile that extends Full Appeal with the staking, slashing, and
+insurance contracts. It reuses existing governance/token dependencies by
+design, but leaves their Monad addresses and runtime hashes unresolved. The
+profile is explicitly `deploymentExecutable: false` and `qualificationStatus:
+blocked` until mixed-token economics, vindication funding, target-chain
+identities, independent review, and deployment-runner live assertions are
+resolved. `test-sew-dr-v3-deployables.ts` passed on clean commit
+`08a9388a500f70d8864cd3d4a585a916277da9be`, validating 23 artifacts,
+deterministic export, Monad runtime/initcode limits, and admin-facet pins. Its
+bundle root is
+`f590b77b097a76e5da7f678704cd90c6f9fb23f0825b474a0a2dc882aee6249e`. This
+qualifies artifact packaging only; it does not qualify DR v3 for deployment.
