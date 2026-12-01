@@ -426,6 +426,21 @@ facet or records Timelock acceptance; those checks remain pending in
 `75b7751cdf5198b1e9462de7bf0bfe9f03cee8bc`, producing bundle root
 `52c9752315c41787b84ee4dfc2c80db9a5bf33873d87f68c9c459a8921585212`.
 
+**DR v3 wiring follow-up (2026-12-01):** While preparing a deployment graph
+that includes staking and slashing, source inspection found that the DRM stored
+`slashingModule` and called it on reversals, but exposed no governance setter.
+Added `setSlashingModule(address)` through the admin facet. It rejects rotation
+while any DRM dispute is active, requires a code-bearing replacement with a
+`totalPendingSlashCount()` read, and rejects replacing or disabling the prior
+module while it reports pending slash operations. Four focused tests passed
+(4/4, no failures or skips), covering active disputes, pending slashes,
+unavailable replacement obligation reads, and rotation/disable after the
+obligation count is zero. The Full Appeal profile still requires the DRM
+slashing-module address to be zero; this change enables future DR v3 wiring but
+does not qualify its economics or deployment. The admin-facet runtime and
+selector pins have been refreshed for the new candidate; deployment-runner
+configuration and live role/readback checks remain pending.
+
 **Focused requalification (2026-12-01):** On the current source parent
 `415b59a37418d90b4b5c0a0e5824413af737b3ea`,
 `forge test --match-path test/foundry/core/AppealObligationContinuity.t.sol

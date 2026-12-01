@@ -49,6 +49,9 @@ contract DRMAdminFacet is SlowLaneQueueActivate, AccessControl, ReentrancyGuard,
     error InvalidRoutingMode(uint8 weightingMode, uint8 categoryRouteBehavior);
     error ModuleRotationDuringActiveDisputes(uint256 activeDisputeCount);
     error EscrowHasActiveDisputes(address escrowContract, uint256 activeDisputeCount);
+    error InvalidSlashingModule(address module);
+    error SlashingModuleObligationsUnavailable(address module);
+    error SlashingModuleHasPendingOperations(address module, uint256 pending);
 
     // ============ Events ============
     event AdminFacetUpdated(address indexed oldFacet, address indexed newFacet);
@@ -65,6 +68,7 @@ contract DRMAdminFacet is SlowLaneQueueActivate, AccessControl, ReentrancyGuard,
     event EscalationConfigActivated(uint8 level, EscalationConfig oldConfig, EscalationConfig newConfig);
     event IncentiveModuleUpdated(address indexed oldModule, address indexed newModule);
     event StakingModuleUpdated(address indexed oldModule, address indexed newModule);
+    event SlashingModuleUpdated(address indexed oldModule, address indexed newModule);
     event ResolverActiveStatusChanged(address indexed resolver, bool active);
     event ResolverCapacityUpdated(address indexed resolver, ResolverCapacity capacity);
     event ResolverAssignmentWeightUpdated(address indexed resolver, uint256 oldWeight, uint256 newWeight);
@@ -495,6 +499,39 @@ contract DRMAdminFacet is SlowLaneQueueActivate, AccessControl, ReentrancyGuard,
         }
         stakingModule = m;
         emit StakingModuleUpdated(old, m);
+    }
+
+    /// @notice Set the DR v3 slashing module without severing active obligations.
+    /// @dev Rotation waits for active disputes and every pending slash in the old
+    ///      module. Both obligation reads fail closed. A zero address disables
+    ///      reversal slashing after the old module has no pending operations.
+    function setSlashingModule(address m) external onlyRole(ROLE_TIMELOCK) {
+        address old = slashingModule;
+        if (old == m) return;
+        if (activeDisputeCount != 0) {
+            revert ModuleRotationDuringActiveDisputes(activeDisputeCount);
+        }
+        if (m != address(0)) {
+            if (m.code.length == 0) revert InvalidSlashingModule(m);
+            (bool newModuleReadable, bytes memory newModuleData) = m.staticcall(
+                abi.encodeWithSignature("totalPendingSlashCount()")
+            );
+            if (!newModuleReadable || newModuleData.length != 32) {
+                revert SlashingModuleObligationsUnavailable(m);
+            }
+        }
+        if (old != address(0)) {
+            (bool oldModuleReadable, bytes memory oldModuleData) = old.staticcall(
+                abi.encodeWithSignature("totalPendingSlashCount()")
+            );
+            if (!oldModuleReadable || oldModuleData.length != 32) {
+                revert SlashingModuleObligationsUnavailable(old);
+            }
+            uint256 pending = abi.decode(oldModuleData, (uint256));
+            if (pending != 0) revert SlashingModuleHasPendingOperations(old, pending);
+        }
+        slashingModule = m;
+        emit SlashingModuleUpdated(old, m);
     }
 
     // ============ Emergency Controls ============

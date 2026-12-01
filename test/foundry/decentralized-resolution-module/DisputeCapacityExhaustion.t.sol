@@ -26,6 +26,16 @@ contract ModuleRotationHookMock {
     fallback() external {}
 }
 
+contract SlashingModuleRotationMock {
+    uint256 public totalPendingSlashCount;
+
+    function setPending(uint256 pending) external {
+        totalPendingSlashCount = pending;
+    }
+}
+
+contract MissingSlashObligationGetter {}
+
 /**
  * @title DisputeCapacityExhaustionTest
  * @notice Tests for resolver capacity enforcement and the capacity-counter decrement fix.
@@ -367,6 +377,77 @@ contract DisputeCapacityExhaustionTest is Test {
         vm.prank(timelock);
         drm.setStakingModule(address(second));
         assertEq(drm.stakingModule(), address(second));
+    }
+
+    function test_DRM_SlashingModuleCannotRotateDuringActiveDispute() public {
+        SlashingModuleRotationMock first = new SlashingModuleRotationMock();
+        SlashingModuleRotationMock second = new SlashingModuleRotationMock();
+        vm.prank(timelock);
+        drm.setSlashingModule(address(first));
+
+        uint256 wid = _createEscrow();
+        _openDispute(wid);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                DRMAdminFacet.ModuleRotationDuringActiveDisputes.selector,
+                uint256(1)
+            )
+        );
+        vm.prank(timelock);
+        drm.setSlashingModule(address(second));
+        assertEq(drm.slashingModule(), address(first));
+    }
+
+    function test_DRM_SlashingModuleCannotRotateWithPendingSlashes() public {
+        SlashingModuleRotationMock first = new SlashingModuleRotationMock();
+        SlashingModuleRotationMock second = new SlashingModuleRotationMock();
+        first.setPending(2);
+        vm.prank(timelock);
+        drm.setSlashingModule(address(first));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                DRMAdminFacet.SlashingModuleHasPendingOperations.selector,
+                address(first),
+                uint256(2)
+            )
+        );
+        vm.prank(timelock);
+        drm.setSlashingModule(address(second));
+        assertEq(drm.slashingModule(), address(first));
+    }
+
+    function test_DRM_SlashingModuleRejectsReplacementWithoutObligationRead() public {
+        SlashingModuleRotationMock first = new SlashingModuleRotationMock();
+        MissingSlashObligationGetter second = new MissingSlashObligationGetter();
+        vm.prank(timelock);
+        drm.setSlashingModule(address(first));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                DRMAdminFacet.SlashingModuleObligationsUnavailable.selector,
+                address(second)
+            )
+        );
+        vm.prank(timelock);
+        drm.setSlashingModule(address(second));
+        assertEq(drm.slashingModule(), address(first));
+    }
+
+    function test_DRM_SlashingModuleCanRotateAfterObligationsClearOrDisable() public {
+        SlashingModuleRotationMock first = new SlashingModuleRotationMock();
+        SlashingModuleRotationMock second = new SlashingModuleRotationMock();
+        vm.prank(timelock);
+        drm.setSlashingModule(address(first));
+
+        vm.prank(timelock);
+        drm.setSlashingModule(address(second));
+        assertEq(drm.slashingModule(), address(second));
+
+        vm.prank(timelock);
+        drm.setSlashingModule(address(0));
+        assertEq(drm.slashingModule(), address(0));
     }
 
     // ============================================================

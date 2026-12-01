@@ -290,6 +290,10 @@ contract DecentralizedResolutionModule is
         _delegateAdmin();
     }
 
+    function setSlashingModule(address) external {
+        _delegateAdmin();
+    }
+
     function pauseNewAssignments(string memory) external {
         _delegateAdmin();
     }
