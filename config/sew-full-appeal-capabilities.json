@@ -54,6 +54,7 @@
       "AdminFacetUpdated",
       "IncentiveModuleUpdated",
       "StakingModuleUpdated",
+      "SlashingModuleUpdated",
       "ExternalResolverUpdated"
     ]
   }

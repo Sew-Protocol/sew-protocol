@@ -88,7 +88,8 @@ function main(): void {
   'admin facet must be runtime-pinned, selector-qualified, and timelock-controlled');
   for (const invalidation of [
     'ResolutionConfigPublished', 'ResolutionConfigActivated', 'ResolutionConfigSelectableSet',
-    'AdminFacetUpdated', 'IncentiveModuleUpdated', 'StakingModuleUpdated', 'ExternalResolverUpdated',
+    'AdminFacetUpdated', 'IncentiveModuleUpdated', 'StakingModuleUpdated',
+    'SlashingModuleUpdated', 'ExternalResolverUpdated',
   ]) {
     assert(capabilities.runtimeQualification.invalidateOn.includes(invalidation),
       `runtime qualification is not invalidated by ${invalidation}`);
