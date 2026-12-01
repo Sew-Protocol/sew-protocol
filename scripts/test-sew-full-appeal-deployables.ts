@@ -22,6 +22,21 @@ const capabilities = JSON.parse(fs.readFileSync(
   capabilities: Record<string, boolean>;
   excludedArtifacts: string[];
   requiredPostDeployAssertions: Array<{ target: string; getter: string; equalsZero?: boolean; equals?: string; field?: string }>;
+  runtimeQualification: {
+    schema: string;
+    configurationRootDomain: string;
+    includeAllSelectableResolutionConfigs: boolean;
+    includeContractRuntimeCodeHashes: boolean;
+    includeAuthorityMatrix: boolean;
+    includeEscrowModuleSnapshots: boolean;
+    adminFacet: {
+      storageLayoutId: string;
+      runtimeCodeHashPinned: boolean;
+      permittedSelectorSetPinned: boolean;
+      replacementRequiresTimelock: boolean;
+    };
+    invalidateOn: string[];
+  };
 };
 const scratch: string[] = [];
 
@@ -50,6 +65,31 @@ function main(): void {
   }
   assert(capabilities.capabilities.internalResolverAppeals, 'internal appeals must be enabled');
   assert(capabilities.capabilities.bondLedgerCustody, 'BondLedger custody must be enabled');
+  assert(capabilities.runtimeQualification.schema === 'sew-full-appeal-runtime-qualification.v1',
+    'unexpected runtime qualification schema');
+  assert(capabilities.runtimeQualification.configurationRootDomain === 'SEW_FULL_APPEAL_RUNTIME_CONFIGURATION_V1',
+    'unexpected runtime configuration root domain');
+  assert(capabilities.runtimeQualification.includeAllSelectableResolutionConfigs,
+    'runtime qualification must commit every selectable resolution configuration');
+  assert(capabilities.runtimeQualification.includeContractRuntimeCodeHashes,
+    'runtime qualification must commit deployed contract code identities');
+  assert(capabilities.runtimeQualification.includeAuthorityMatrix,
+    'runtime qualification must commit the deployed authority matrix');
+  assert(capabilities.runtimeQualification.includeEscrowModuleSnapshots,
+    'runtime qualification must commit each deployed escrow module snapshot');
+  assert(capabilities.runtimeQualification.adminFacet.storageLayoutId === 'SEW_DRM_ADMIN_FACET_STORAGE_V1',
+    'unexpected DRM admin facet storage-layout identity');
+  assert(capabilities.runtimeQualification.adminFacet.runtimeCodeHashPinned &&
+    capabilities.runtimeQualification.adminFacet.permittedSelectorSetPinned &&
+    capabilities.runtimeQualification.adminFacet.replacementRequiresTimelock,
+  'admin facet must be runtime-pinned, selector-qualified, and timelock-controlled');
+  for (const invalidation of [
+    'ResolutionConfigPublished', 'ResolutionConfigActivated', 'ResolutionConfigSelectableSet',
+    'AdminFacetUpdated', 'IncentiveModuleUpdated', 'StakingModuleUpdated', 'ExternalResolverUpdated',
+  ]) {
+    assert(capabilities.runtimeQualification.invalidateOn.includes(invalidation),
+      `runtime qualification is not invalidated by ${invalidation}`);
+  }
   for (const disabled of ['externalArbitration', 'drV3Staking', 'drV3Slashing', 'yieldCustody', 'prfAdjudication']) {
     assert(capabilities.capabilities[disabled] === false, `${disabled} must remain disabled in Full Appeal`);
   }
@@ -57,6 +97,8 @@ function main(): void {
     (item) => `${item.target}.${item.getter}.${item.field ?? ''}`
   ));
   for (const required of [
+    'DecentralizedResolutionModule.adminFacet().',
+    'DRMAdminFacet.adminFacetStorageLayoutId().',
     'DecentralizedResolutionModule.stakingModule().',
     'DecentralizedResolutionModule.slashingModule().',
     'DecentralizedResolutionModule.externalResolver().',

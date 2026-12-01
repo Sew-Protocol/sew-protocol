@@ -155,8 +155,18 @@ contract DecentralizedResolutionModule is
     // can rotate the facet, eliminating the DEFAULT_ADMIN_ROLE backdoor.
     bool private _adminFacetSet;
 
+    bytes32 public constant ADMIN_FACET_STORAGE_LAYOUT_ID = keccak256("SEW_DRM_ADMIN_FACET_STORAGE_V1");
+    error InvalidAdminFacet(address facet);
+
     function setAdminFacet(address newFacet) external {
         if (newFacet == address(0)) revert ZeroAddress("adminFacet");
+        if (newFacet.code.length == 0) revert InvalidAdminFacet(newFacet);
+        (bool compatible, bytes memory layoutId) = newFacet.staticcall(
+            abi.encodeWithSignature("adminFacetStorageLayoutId()")
+        );
+        if (!compatible || layoutId.length != 32 || abi.decode(layoutId, (bytes32)) != ADMIN_FACET_STORAGE_LAYOUT_ID) {
+            revert InvalidAdminFacet(newFacet);
+        }
         if (_adminFacetSet) {
             if (!hasRole(ROLE_TIMELOCK, _msgSender())) revert Unauthorized(_msgSender());
         } else {

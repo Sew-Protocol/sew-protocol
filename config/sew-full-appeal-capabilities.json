@@ -23,11 +23,36 @@
     "BondedPRFModule"
   ],
   "requiredPostDeployAssertions": [
+    { "target": "DecentralizedResolutionModule", "getter": "adminFacet()", "equals": "DRMAdminFacet" },
+    { "target": "DRMAdminFacet", "getter": "adminFacetStorageLayoutId()", "equals": "SEW_DRM_ADMIN_FACET_STORAGE_V1" },
     { "target": "DecentralizedResolutionModule", "getter": "stakingModule()", "equalsZero": true },
     { "target": "DecentralizedResolutionModule", "getter": "slashingModule()", "equalsZero": true },
     { "target": "DecentralizedResolutionModule", "getter": "externalResolver()", "equalsZero": true },
     { "target": "DecentralizedResolutionModule", "getter": "getResolutionConfig(activeResolutionConfigVersion)", "field": "externalResolver", "equalsZero": true },
     { "target": "ModuleSnapshotRegistry", "getter": "getModule(escrow, YIELD_GEN)", "equalsZero": true },
     { "target": "ModuleSnapshotRegistry", "getter": "getModule(escrow, RESOLUTION)", "equals": "DecentralizedResolutionModule" }
-  ]
+  ],
+  "runtimeQualification": {
+    "schema": "sew-full-appeal-runtime-qualification.v1",
+    "configurationRootDomain": "SEW_FULL_APPEAL_RUNTIME_CONFIGURATION_V1",
+    "includeAllSelectableResolutionConfigs": true,
+    "includeContractRuntimeCodeHashes": true,
+    "includeAuthorityMatrix": true,
+    "includeEscrowModuleSnapshots": true,
+    "adminFacet": {
+      "storageLayoutId": "SEW_DRM_ADMIN_FACET_STORAGE_V1",
+      "runtimeCodeHashPinned": true,
+      "permittedSelectorSetPinned": true,
+      "replacementRequiresTimelock": true
+    },
+    "invalidateOn": [
+      "ResolutionConfigPublished",
+      "ResolutionConfigActivated",
+      "ResolutionConfigSelectableSet",
+      "AdminFacetUpdated",
+      "IncentiveModuleUpdated",
+      "StakingModuleUpdated",
+      "ExternalResolverUpdated"
+    ]
+  }
 }

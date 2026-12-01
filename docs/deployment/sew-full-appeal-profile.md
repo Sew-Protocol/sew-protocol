@@ -34,8 +34,16 @@ that disabled capabilities remain out of the allowlist and retains the required
 post-deployment assertions. Artifact exclusion alone does not prove that an
 external contract or capability is disabled at runtime. A deployment runner
 must consume those assertions and fail closed if any differ from the expected
-state before activation. This repository's artifact gate does not itself query
-deployed state.
+state before activation. The runtime qualification specification requires a
+configuration root over every selectable resolution configuration, deployed
+runtime code hashes, the authority matrix, and each escrow's module snapshots.
+Changes to those inputs invalidate the qualification. The replaceable DRM admin
+facet is a separate `delegatecall` trust boundary: the DRM checks its storage
+layout compatibility marker and code presence, while the runner must pin its
+runtime hash, permitted selector set, and Timelock replacement authority.
+This repository's artifact gate still does not query deployed state or produce
+that runtime configuration root; integration in the deployment runner remains
+a required pre-activation gate.
 
 ## Separate profile boundaries
 

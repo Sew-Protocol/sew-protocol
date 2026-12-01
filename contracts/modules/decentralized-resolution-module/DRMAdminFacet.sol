@@ -19,6 +19,13 @@ import './libraries/EscalationCostLibrary.sol';
  */
 contract DRMAdminFacet is SlowLaneQueueActivate, AccessControl, ReentrancyGuard, DRMStorageBase {
 
+    /// @notice Compatibility marker checked by the DRM before any facet is
+    ///         installed. Runtime code identity and selector qualification are
+    ///         still required by the deployment profile.
+    function adminFacetStorageLayoutId() external pure returns (bytes32) {
+        return keccak256("SEW_DRM_ADMIN_FACET_STORAGE_V1");
+    }
+
     // ============ Errors ============
     error InvalidDisputeTimeout(uint256 timeout, uint256 minTimeout, uint256 maxTimeout);
     error NotSeniorResolver(address caller);
