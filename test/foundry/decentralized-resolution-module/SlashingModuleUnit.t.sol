@@ -433,6 +433,41 @@ contract SlashingModuleUnitTest is Test {
         assertGt(ev.amount, 0, 'Should slash non-zero amount');
     }
 
+    function test_reversalVindicationReceivableUsesRealizedWaterfallAmount() public {
+        uint256 workflowId = 1;
+        address escrow = makeAddr('reversal-escrow');
+        (,, uint256 resolverBondUSD,,) = stakingModule.getBondComposition(resolver1);
+        uint256 ownAssignmentLock = 1_000e18;
+        uint256 otherAssignmentLock = resolverBondUSD - ownAssignmentLock;
+
+        vm.prank(timelock);
+        slashingModule.setSlashPercentage(ISlashingModule.SlashReason.REVERSAL, 5000);
+        vm.startPrank(resolutionModule);
+        stakingModule.onResolverAssigned(workflowId, escrow, resolver1, ownAssignmentLock);
+        stakingModule.onResolverAssigned(11, escrow, resolver1, otherAssignmentLock);
+        uint256 slashId = slashingModule.slashForReversal(workflowId, escrow, resolver1, 0);
+        vm.stopPrank();
+
+        ISlashingModule.SlashEvent memory slashEvent = slashingModule.getSlashEvent(slashId);
+        (,, uint256 effectiveBondAfter,,) = stakingModule.getBondComposition(resolver1);
+        uint256 realizedSlashUSD = resolverBondUSD - effectiveBondAfter;
+        assertGt(realizedSlashUSD, 0, 'waterfall should slash the current assignment');
+        assertLt(realizedSlashUSD, resolverBondUSD / 2, 'other assignment locks should cap the realized slash');
+        assertEq(slashEvent.amount, realizedSlashUSD, 'slash event records realized amount');
+
+        uint8[] memory decisions = new uint8[](2);
+        decisions[0] = 1; // RELEASE at the prior round
+        decisions[1] = 2; // Higher round reverses to CANCEL
+        vm.prank(resolutionModule);
+        slashingModule.restoreReversalSlashOnVindication(workflowId, escrow, true, decisions);
+
+        assertEq(
+            stakingModule.vindicationReceivableUSD(resolver1),
+            realizedSlashUSD,
+            'receivable must not exceed the amount actually removed from stake'
+        );
+    }
+
     function test_reversalVindicationIsScopedByEscrowAndWorkflow() public {
         address escrowA = makeAddr('escrow-a');
         address escrowB = makeAddr('escrow-b');

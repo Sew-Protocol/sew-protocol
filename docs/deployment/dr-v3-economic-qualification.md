@@ -57,6 +57,14 @@ bonded balances, or provide a redemption function. The receivable is correctly
 excluded from capacity and withdrawals, but remains an unfunded protocol
 liability with no completion path.
 
+The DR v3 candidate branch also closes a related accounting mismatch: a
+reversal slash can request more than the resolver's unlocked assignment and
+senior coverage can supply. The slash event now records the realized waterfall
+amount, and vindication credits are bounded to that amount. The regression
+`test_reversalVindicationReceivableUsesRealizedWaterfallAmount` covers a
+resolver whose other assignment locks most of its bond. This code correction
+does not fund the resulting receivable or change the pinned 0.3.0 artifact.
+
 Before enabling reversal slashing, define and implement:
 
 1. The funded source and maximum liability (for example, an explicitly

@@ -665,6 +665,11 @@ contract ResolverSlashingModule is ISlashingModule, AccessControl, ReentrancyGua
         );
 
         uint256 totalSlashed = resolverSlashed + seniorSlashed;
+        // Vindication restores only the amount the waterfall actually removed.
+        // The configured slash can exceed the unlocked resolver stake and any
+        // available senior coverage, so it is not a realized liability until
+        // the waterfall completes.
+        slashEvents[slashId].amount = totalSlashed;
 
         // Track reversal slash by round for vindication checks
         reversalSlashByRound[escrowContract][workflowId][priorRound] = slashId;
