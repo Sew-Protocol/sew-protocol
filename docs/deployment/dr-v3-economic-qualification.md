@@ -1,0 +1,85 @@
+# DR v3 economic qualification
+
+Status: **pending; not an economic acceptance or deployment approval**.
+
+This note records the current contract assumptions and the minimum analysis
+needed before enabling `ResolverStakingModule` and `ResolverSlashingModule` in a
+Monad deployment. Source baseline: `Sew-Protocol/sew-protocol@f8744c438c0e976de281b703ab062157894a01ac`.
+
+## Mixed stablecoin and SEW bond
+
+`ResolverStakingModule.stakeWithMix` values stablecoin at par and SEW at a
+fixed `$1`, then applies a 50% SEW haircut. The accepted composition requires
+at least 80% stable value and at most 20% haircut-adjusted SEW value. The price
+is a constant, not a market observation. `getMaxEscrowPerCase` allows exposure
+up to four times the cached effective bond, and the DRM locks one quarter of
+the USD-normalized escrow exposure.
+
+At the composition boundary, let `E` be the cached effective bond, `s` the
+stablecoin's actual USD price, and `p` SEW's actual USD price relative to the
+contract's `$1` assumption. The corresponding raw token value is approximately
+`E × (0.8s + 0.4p)`. This is a stress calculation, not an oracle-backed
+on-chain value; it excludes liquidation costs, liquidity, market impact, and
+price correlation.
+
+| Stable price `s` | SEW price `p` | Raw asset value / cached `E` |
+| ---: | ---: | ---: |
+| $1.00 | $1.00 | 120% |
+| $1.00 | $0.75 | 110% |
+| $1.00 | $0.50 | 100% |
+| $1.00 | $0.25 | 90% |
+| $1.00 | $0.00 | 80% |
+| $0.90 | $0.00 | 72% |
+
+At the four-times exposure ceiling, the nominal assignment lock equals the
+cached bond. A 75% SEW price decline leaves roughly 90% of that nominal lock
+backed when the stablecoin remains at par; a worthless SEW balance leaves 80%.
+The escrow exposure itself can still be four times the nominal resolver bond.
+These bounds depend on an exact-boundary composition; a more stable-heavy bond
+has a different result.
+
+Before acceptance, the economic reviewer and protocol owner must set the
+maximum supported exposure, price-shock horizon, minimum collateral coverage,
+and stablecoin depeg assumption. Qualification must include boundary and
+adversarial cases for composition, price shocks, concurrent assignments,
+slash waterfall, fees, and withdrawal/unbond timing. The policy must also say
+whether the fixed-price model is intentionally a conservative testnet policy or
+whether valuation must use an independently qualified price source. A testnet
+token label alone does not answer this question.
+
+## Vindication receivable
+
+`ResolverSlashingModule.restoreReversalSlashOnVindication` records a USD-18
+receivable for a vindicated resolver after the slash proceeds have already
+been distributed. `ResolverStakingModule.recordVindicationReceivable` only
+increments `vindicationReceivableUSD`; it does not receive assets, restore
+bonded balances, or provide a redemption function. The receivable is correctly
+excluded from capacity and withdrawals, but remains an unfunded protocol
+liability with no completion path.
+
+Before enabling reversal slashing, define and implement:
+
+1. The funded source and maximum liability (for example, an explicitly
+   designated reserve, subject to its own solvency policy).
+2. The redemption asset and unit conversion. USD-18 accounting cannot be
+   credited directly as six-decimal stablecoin units. Any par assumption,
+   oracle, rounding rule, and supported-token restriction must be explicit.
+3. Whether redemption restores withdrawable assets, bonded stake, or a
+   separately claimable amount. Only actually received assets may increase
+   custody-backed stake or capacity.
+4. A single-use, resolver-bound claim that decrements the receivable only
+   atomically with verified funding and transfer.
+
+Qualification must cover partial and full funding, insufficient reserve,
+rounding, stablecoin depeg, transfer failure, repeated claims, mixed-token
+slash outcomes, and competing reserve claims. Until a funded policy and
+implementation pass those checks, reversal vindication creates a recorded
+liability but must not be described as restored stake or a redeemable claim.
+
+## Deployment consequence
+
+The local DR v3 rehearsal proves deployment wiring and role handoff only. It
+does not qualify these economics. Keep DR v3 deployment blocked until this
+analysis is accepted against an explicit policy, the funded receivable path is
+implemented and tested, and independent review accepts the exact source and
+artifact candidate.
