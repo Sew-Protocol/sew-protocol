@@ -2,7 +2,7 @@
 
 **Profile:** `sew-dr-v3`
 
-**Artifact package:** `@sew/deployables@0.3.0`
+**Artifact package:** `@sew/deployables@0.3.1` (candidate)
 **Target:** Monad Testnet, chain ID 10143
 **Status:** prepared artifact profile; **deployment blocked and non-executable**
 

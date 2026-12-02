@@ -4,7 +4,9 @@ Status: **pending; not an economic acceptance or deployment approval**.
 
 This note records the current contract assumptions and the minimum analysis
 needed before enabling `ResolverStakingModule` and `ResolverSlashingModule` in a
-Monad deployment. Source baseline: `Sew-Protocol/sew-protocol@f8744c438c0e976de281b703ab062157894a01ac`.
+Monad deployment. The economics were first assessed against
+`Sew-Protocol/sew-protocol@f8744c438c0e976de281b703ab062157894a01ac`; the
+realized-slash accounting correction is in the newer DR v3 candidate branch.
 
 ## Mixed stablecoin and SEW bond
 
@@ -63,7 +65,8 @@ senior coverage can supply. The slash event now records the realized waterfall
 amount, and vindication credits are bounded to that amount. The regression
 `test_reversalVindicationReceivableUsesRealizedWaterfallAmount` covers a
 resolver whose other assignment locks most of its bond. This code correction
-does not fund the resulting receivable or change the pinned 0.3.0 artifact.
+does not fund the resulting receivable. The candidate artifact version is
+0.3.1; its new root still requires clean export and independent qualification.
 
 Before enabling reversal slashing, define and implement:
 

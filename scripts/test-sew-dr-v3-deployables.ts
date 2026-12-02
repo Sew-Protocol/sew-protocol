@@ -62,7 +62,7 @@ function tempdir(): string {
 function main(): void {
   assert(allowlist.buildProfile === 'sew-dr-v3', 'allowlist profile is not sew-dr-v3');
   assert(allowlist.packageName === '@sew/deployables', 'unexpected package name');
-  assert(allowlist.bundleVersion === '0.3.0', 'unexpected DR v3 bundle version');
+  assert(allowlist.bundleVersion === '0.3.1', 'unexpected DR v3 bundle version');
   assert(allowlist.entries.length === 23, `expected 23 artifacts; got ${allowlist.entries.length}`);
   assert(capabilities.profile === allowlist.buildProfile, 'capability profile does not match allowlist');
   assert(capabilities.packageName === allowlist.packageName, 'capability package does not match allowlist');

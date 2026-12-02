@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "profile": "sew-dr-v3",
   "packageName": "@sew/deployables",
-  "bundleVersion": "0.3.0",
+  "bundleVersion": "0.3.1",
   "targetNetwork": "Monad Testnet",
   "maxRuntimeBytes": 131072,
   "maxInitcodeBytes": 262144,
