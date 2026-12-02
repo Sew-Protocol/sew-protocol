@@ -69,6 +69,30 @@ contract AppealObligationContinuityTest is AppealWindowEnforcementTest {
         vm.prank(buyer);
         escrow.escalateDispute(workflowId);
 
+        // No governance transition may sever an obligation opened under this
+        // workflow's module and BondLedger operator. Exercise the linked guards
+        // together, then prove the same appeal can still reach settlement.
+        vm.expectRevert();
+        vm.prank(timelock);
+        resolutionModule.setIncentiveModule(address(0xCAFE));
+        vm.expectRevert();
+        snapshottedModule.setResolutionModule(address(incentiveModule));
+        vm.expectRevert();
+        vm.prank(timelock);
+        resolutionModule.unregisterEscrowContract(address(escrow));
+        vm.expectRevert();
+        snapshottedModule.unregisterEscrowContract(address(escrow));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                BondLedger.AuthorizedCallerHasPendingBonds.selector, address(snapshottedModule), uint256(1)
+            )
+        );
+        ledger.removeAuthorizedCaller(address(snapshottedModule));
+
+        assertEq(address(resolutionModule.incentiveModule()), address(incentiveModule));
+        assertEq(snapshottedModule.resolutionModule(), address(resolutionModule));
+        assertEq(ledger.pendingBondsByOperator(address(snapshottedModule)), 1);
+
         // The higher-round decision must settle the bond in the same module that
         // recorded it, even though governance rotated the global default.
         _decideRound(workflowId);

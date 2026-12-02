@@ -90,6 +90,23 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      - name: Export DR v3 review bundle
+        run: >-
+          pnpm deployables:export --
+          config/deployable-allowlist.sew-dr-v3.json
+          /tmp/sew-dr-v3-review
+          --out-dir out
+        env:
+          GIT_SHA: ${{ github.sha }}
+
+      - name: Upload DR v3 review bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: sew-dr-v3-${{ github.sha }}
+          path: /tmp/sew-dr-v3-review
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Contract size check
         run: pnpm size:check
 
@@ -151,12 +168,28 @@ jobs:
         env:
           GIT_SHA: ${{ github.sha }}
 
+      - name: Export independently rebuilt DR v3 bundle
+        run: >-
+          pnpm deployables:export --
+          config/deployable-allowlist.sew-dr-v3.json
+          /tmp/sew-dr-v3-rebuilt
+          --out-dir out
+        env:
+          GIT_SHA: ${{ github.sha }}
+
       - name: Download CI reference bundle
         uses: actions/download-artifact@v4
         with:
           name: sew-full-appeal-${{ github.sha }}
           path: /tmp/sew-full-appeal-reference
 
+      - name: Download CI DR v3 reference bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: sew-dr-v3-${{ github.sha }}
+          path: /tmp/sew-dr-v3-reference
+
       - name: Compare independent build commitments
         run: |
           node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync("/tmp/sew-full-appeal-reference/manifest.json","utf8")); const b=JSON.parse(fs.readFileSync("/tmp/sew-full-appeal-rebuilt/manifest.json","utf8")); if (a.source.commit !== b.source.commit) throw new Error("source revisions differ"); if (a.bundleRoot !== b.bundleRoot) throw new Error(`bundle roots differ: ${a.bundleRoot} != ${b.bundleRoot}`); console.log(`independent clean-checkout build reproduced ${b.bundleRoot}`);'
+          node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync("/tmp/sew-dr-v3-reference/manifest.json","utf8")); const b=JSON.parse(fs.readFileSync("/tmp/sew-dr-v3-rebuilt/manifest.json","utf8")); if (a.source.commit !== b.source.commit) throw new Error("DR v3 source revisions differ"); if (a.bundleRoot !== b.bundleRoot) throw new Error(`DR v3 bundle roots differ: ${a.bundleRoot} != ${b.bundleRoot}`); console.log(`independent clean-checkout DR v3 build reproduced ${b.bundleRoot}`);'
