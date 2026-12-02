@@ -13,9 +13,6 @@ import '../../../packages/sew-core/contracts/core/ModuleSnapshotRegistry.sol';
 import '../../../packages/sew-core/contracts/core/BondCollector.sol';
 import '../../../packages/sew-core/contracts/types/EscrowTypes.sol';
 
-// Expose V1 event for test assertions
-event ResolutionModuleSet(address indexed oldModule, address indexed newModule);
-
 contract BondBehaviourCorrectionTest is Test {
     EscrowVault public escrow;
     DecentralizedResolutionModule public drm;
@@ -317,12 +314,15 @@ contract BondBehaviourCorrectionTest is Test {
         v2.setResolutionModule(address(1));
     }
 
-    function test_setResolutionModule_emits_event() public {
+    function test_setResolutionModule_rejectsRebinding() public {
         address newMod = makeAddr("newDRM");
-        vm.expectEmit(true, true, false, true);
-        emit ResolutionModuleSet(address(drm), newMod);
+        vm.expectRevert(
+            abi.encodeWithSignature(
+                "ResolutionModuleBindingImmutable(address,address)", address(drm), newMod
+            )
+        );
         v2.setResolutionModule(newMod);
-        assertEq(v2.resolutionModule(), newMod, "module updated");
+        assertEq(v2.resolutionModule(), address(drm), "original DRM binding retained");
     }
 
     // ──────────────────────────────────────────────────────────

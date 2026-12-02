@@ -11,7 +11,6 @@ import "../../../../packages/sew-core/contracts/governance/SlowLaneQueueActivate
 import "../../../../packages/sew-core/contracts/types/EscrowTypes.sol"; // For ArrayLengthMismatch error
 
 interface IResolutionModuleObligationCount {
-    function activeDisputeCount() external view returns (uint256);
     function activeDisputeCountByEscrow(address escrowContract) external view returns (uint256);
 }
 
@@ -55,8 +54,8 @@ error InvalidWeight(uint8 level, uint256 weight);
 error InvalidPayoutToken(address expected, address actual);
 error MissingPaymentPolicySnapshot(address escrowContract, uint256 workflowId);
 error PaymentLibraryCodeChanged(address paymentLibrary, bytes32 expectedCodeHash, bytes32 actualCodeHash);
-error ResolutionModuleHasActiveDisputes(address resolutionModule, uint256 activeDisputeCount);
 error ResolutionModuleObligationsUnavailable(address resolutionModule);
+error ResolutionModuleBindingImmutable(address currentModule, address proposedModule);
 error EscrowHasActiveDisputes(address escrowContract, uint256 activeDisputeCount);
 
 /**
@@ -231,21 +230,19 @@ contract ResolverIncentiveModule is IIncentiveModule, AccessControl, ReentrancyG
         _;
     }
 
-    /// @notice Set the resolution module. Only ROLE_TIMELOCK may set.
+    /// @notice Bind this incentive module to its resolution module. Only ROLE_TIMELOCK may set.
+    /// @dev This relationship is immutable after initial binding. Escrows snapshot
+    ///      this incentive module at creation, before a dispute is counted as active;
+    ///      rotating its DRM after the active-dispute count reaches zero could strand
+    ///      a later dispute or appeal bond belonging to an existing escrow.
     event ResolutionModuleSet(address indexed oldModule, address indexed newModule);
 
     function setResolutionModule(address addr) external onlyRole(ROLE_TIMELOCK) {
         if (addr == address(0)) revert ZeroAddressField("resolutionModule");
         address oldModule = resolutionModule;
-        if (oldModule != address(0) && oldModule != addr) {
-            (bool success, bytes memory returnData) = oldModule.staticcall(
-                abi.encodeWithSelector(IResolutionModuleObligationCount.activeDisputeCount.selector)
-            );
-            if (!success || returnData.length != 32) revert ResolutionModuleObligationsUnavailable(oldModule);
-            uint256 active = abi.decode(returnData, (uint256));
-            if (active != 0) revert ResolutionModuleHasActiveDisputes(oldModule, active);
-        }
-        emit ResolutionModuleSet(resolutionModule, addr);
+        if (oldModule == addr) return;
+        if (oldModule != address(0)) revert ResolutionModuleBindingImmutable(oldModule, addr);
+        emit ResolutionModuleSet(oldModule, addr);
         resolutionModule = addr;
     }
 

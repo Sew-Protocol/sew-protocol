@@ -51,18 +51,27 @@ contract IncentiveModuleRotationLifecycleTest is AppealWindowEnforcementTest {
         assertFalse(incentiveModule.registeredEscrowContracts(address(escrow)));
     }
 
-    function test_incentiveModuleCannotRotateResolutionModuleWithActiveDispute() public {
+    function test_incentiveModuleCannotRotateResolutionModuleWhileSnapshottedEscrowIsUndisputed() public {
         uint256 workflowId = createEscrow();
-        raiseDispute(workflowId);
 
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSignature(
+                "ResolutionModuleBindingImmutable(address,address)", address(resolutionModule), address(0xCAFE)
+            )
+        );
         vm.prank(timelock);
         incentiveModule.setResolutionModule(address(0xCAFE));
 
         assertEq(incentiveModule.resolutionModule(), address(resolutionModule));
+
+        // The escrow's snapshotted module remains usable after the rejected
+        // rotation; a later-created dispute still routes to its original DRM.
+        raiseDispute(workflowId);
+        (, , , , address snapshotIncentiveModule, , , , , , , ) = escrow.moduleSnapshots(workflowId);
+        assertEq(snapshotIncentiveModule, address(incentiveModule));
     }
 
-    function test_incentiveModuleMayRotateResolutionModuleAfterDisputesClose() public {
+    function test_incentiveModuleCannotRotateResolutionModuleAfterDisputesClose() public {
         uint256 workflowId = createEscrow();
         raiseDispute(workflowId);
         (address resolver,) = resolutionModule.getDisputeResolver(workflowId, address(escrow), "");
@@ -72,8 +81,13 @@ contract IncentiveModuleRotationLifecycleTest is AppealWindowEnforcementTest {
         vm.warp(block.timestamp + 2 days);
         escrow.executePendingSettlement(workflowId);
 
+        vm.expectRevert(
+            abi.encodeWithSignature(
+                "ResolutionModuleBindingImmutable(address,address)", address(resolutionModule), address(0xCAFE)
+            )
+        );
         vm.prank(timelock);
         incentiveModule.setResolutionModule(address(0xCAFE));
-        assertEq(incentiveModule.resolutionModule(), address(0xCAFE));
+        assertEq(incentiveModule.resolutionModule(), address(resolutionModule));
     }
 }
