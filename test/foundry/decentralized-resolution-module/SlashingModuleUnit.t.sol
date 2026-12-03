@@ -70,7 +70,7 @@ contract SlashingModuleUnitTest is Test {
         sewToken = new MockSEW();
 
         // Deploy staking module
-        stakingModule = new ResolverStakingModule(admin, address(stableToken), address(sewToken));
+        stakingModule = new ResolverStakingModule(admin, address(stableToken), address(sewToken), true);
 
         // Deploy insurance vault
         insurancePool = new InsurancePoolVault(admin, address(stableToken));
@@ -108,10 +108,8 @@ contract SlashingModuleUnitTest is Test {
         vm.startPrank(resolver1);
         stableToken.approve(address(stakingModule), type(uint256).max);
         sewToken.approve(address(stakingModule), type(uint256).max);
-        // Smaller resolver stake: 50000 USDC + 100 SEW
-        // effective = 50000 + (100 * 1 * 0.5) = 50050 USD
-        // Stable% = 50000/50050 = 99.9% >= 80% ✓
-        stakingModule.stakeWithMix(50000e6, 100e18);
+        // DR v3 testnet resolver collateral is stablecoin-only.
+        stakingModule.stakeWithMix(50000e6, 0);
         vm.stopPrank();
 
         vm.startPrank(resolver2);
@@ -514,46 +512,19 @@ contract SlashingModuleUnitTest is Test {
         slashingModule.setSlashPercentage(ISlashingModule.SlashReason.FRAUD, 5000);
     }
 
-    // ============ SEW Burning Tests ============
+    // ============ Stable-Only Collateral Tests ============
 
-    function test_slashForTimeout_BurnsSew() public {
-        uint256 workflowId = 1;
-        uint8 timeoutType = 0; // TIMEOUT_ACCEPT — immediate execution
-
-        // Get initial balances and supply
-        uint256 stakingModuleSewBefore = sewToken.balanceOf(address(stakingModule));
-        uint256 slashingModuleSewBefore = sewToken.balanceOf(address(slashingModule));
-        uint256 totalSupplyBefore = sewToken.totalSupply();
-        
-        // Get resolver's bond composition to calculate expected SEW slash
-        (uint256 stableAmount, uint256 sewAmount,,,) = stakingModule.getBondComposition(resolver1);
-        assertGt(sewAmount, 0, 'Resolver should have SEW staked');
-
-        vm.prank(resolutionModule);
-        uint256 slashId = slashingModule.slashForTimeout(workflowId, address(this), resolver1, timeoutType);
-
-        assertGt(slashId, 0, 'Should create slash event');
-
-        // TIMEOUT_ACCEPT is immediate — SEW burned right away.
-        uint256 totalSupplyAfter = sewToken.totalSupply();
-        assertLt(totalSupplyAfter, totalSupplyBefore, 'SEW total supply should decrease');
-
-        // Verify slashing module did NOT receive SEW
-        uint256 slashingModuleSewAfter = sewToken.balanceOf(address(slashingModule));
-        assertEq(slashingModuleSewAfter, slashingModuleSewBefore, 'Slashing module should not receive SEW');
-
-        // Verify staking module SEW balance decreased (burned from staking module's balance)
-        uint256 stakingModuleSewAfter = sewToken.balanceOf(address(stakingModule));
-        assertLt(stakingModuleSewAfter, stakingModuleSewBefore, 'Staking module SEW balance should decrease');
+    function test_stakingRejectsSewCollateral() public {
+        vm.prank(resolver2);
+        vm.expectPartialRevert(ResolverStakingModule.InvalidBondMix.selector);
+        stakingModule.stakeWithMix(50000e6, 100e18);
     }
 
-    function test_slashForFraud_BurnsSew() public {
+    function test_slashForFraudUsesStableCollateral() public {
         uint256 workflowId = 1;
         bytes memory evidence = 'Fraud evidence';
 
-        // Get initial balances and supply
-        uint256 stakingModuleSewBefore = sewToken.balanceOf(address(stakingModule));
-        uint256 slashingModuleSewBefore = sewToken.balanceOf(address(slashingModule));
+        uint256 stakingModuleStableBefore = stableToken.balanceOf(address(stakingModule));
         uint256 totalSupplyBefore = sewToken.totalSupply();
 
         vm.prank(timelock);
@@ -569,16 +540,8 @@ contract SlashingModuleUnitTest is Test {
         vm.prank(timelock);
         slashingModule.executeSlash(slashId);
 
-        // Now SEW should be burned.
-        uint256 totalSupplyAfter = sewToken.totalSupply();
-        assertLt(totalSupplyAfter, totalSupplyBefore, 'SEW total supply should decrease after executeSlash');
-
-        // Slashing module must never hold SEW.
-        uint256 slashingModuleSewAfter = sewToken.balanceOf(address(slashingModule));
-        assertEq(slashingModuleSewAfter, slashingModuleSewBefore, 'Slashing module should not receive SEW');
-
-        uint256 stakingModuleSewAfter = sewToken.balanceOf(address(stakingModule));
-        assertLt(stakingModuleSewAfter, stakingModuleSewBefore, 'Staking module SEW balance should decrease');
+        assertEq(sewToken.totalSupply(), totalSupplyBefore, 'No SEW collateral should be burned');
+        assertLt(stableToken.balanceOf(address(stakingModule)), stakingModuleStableBefore, 'Stable collateral should be slashed');
     }
 
     function test_slashForTimeout_StableStillTransferred() public {
@@ -638,7 +601,7 @@ contract SlashingModuleUnitTest is Test {
         assertEq(slashingModule.protocolSlashReserves(), protocolBefore);
     }
 
-    function test_slashForTimeout_MixedBond_BurnsSewAndTransfersStable() public {
+    function test_slashForTimeout_StableOnlyBondTransfersStable() public {
         uint256 workflowId = 1;
         uint8 timeoutType = 0; // TIMEOUT_ACCEPT — immediate execution
 
@@ -652,9 +615,8 @@ contract SlashingModuleUnitTest is Test {
 
         assertGt(slashId, 0, 'Should create slash event');
 
-        // Verify both: SEW burned AND stable transferred
-        uint256 totalSupplyAfter = sewToken.totalSupply();
-        assertLt(totalSupplyAfter, totalSupplyBefore, 'SEW should be burned');
+        // No SEW is accepted as collateral in this profile; stable is slashed.
+        assertEq(sewToken.totalSupply(), totalSupplyBefore, 'SEW supply should not change');
 
         uint256 insurancePoolStableAfter = stableToken.balanceOf(address(insurancePool));
         assertGt(insurancePoolStableAfter, insurancePoolStableBefore, 'Stable should be transferred to insurance pool');
@@ -663,7 +625,7 @@ contract SlashingModuleUnitTest is Test {
         assertEq(slashingModuleSewAfter, slashingModuleSewBefore, 'SEW should NOT be transferred to slashing module');
     }
 
-    function test_slashCoverage_BurnsSew() public {
+    function test_slashCoverageUsesStableOnlyBond() public {
         // Setup delegation: resolver1 delegated to senior1
         vm.startPrank(resolver1);
         stakingModule.delegateStake(senior1, 0);
@@ -680,9 +642,8 @@ contract SlashingModuleUnitTest is Test {
         vm.prank(resolutionModule);
         slashingModule.slashForTimeout(workflowId, address(this), resolver1, timeoutType);
 
-        // Verify SEW was burned
-        uint256 totalSupplyAfter = sewToken.totalSupply();
-        assertLt(totalSupplyAfter, totalSupplyBefore, 'SEW should be burned from resolver slash');
+        // No SEW collateral exists in this profile, so slash settlement cannot burn it.
+        assertEq(sewToken.totalSupply(), totalSupplyBefore, 'SEW supply should not change');
 
         // Verify slashing module did NOT receive SEW
         uint256 slashingModuleSewAfter = sewToken.balanceOf(address(slashingModule));

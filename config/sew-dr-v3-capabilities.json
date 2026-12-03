@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "profile": "sew-dr-v3",
   "packageName": "@sew/deployables",
-  "bundleVersion": "0.3.2",
+  "bundleVersion": "0.3.3",
   "targetNetwork": "Monad Testnet",
   "maxRuntimeBytes": 131072,
   "maxInitcodeBytes": 262144,
@@ -41,6 +41,7 @@
     { "target": "DecentralizedResolutionModule", "getter": "externalResolver()", "equalsZero": true },
     { "target": "ResolverStakingModule", "getter": "resolutionModule()", "equals": "DecentralizedResolutionModule" },
     { "target": "ResolverStakingModule", "getter": "slashingModule()", "equals": "ResolverSlashingModule" },
+    { "target": "ResolverStakingModule", "getter": "stableOnlyCollateral()", "equals": true },
     { "target": "ResolverSlashingModule", "getter": "stakingModule()", "equals": "ResolverStakingModule" },
     { "target": "ResolverSlashingModule", "getter": "insurancePoolVault()", "equals": "InsurancePoolVault" },
     { "target": "ModuleSnapshotRegistry", "getter": "getModule(escrow, YIELD_GEN)", "equalsZero": true },
@@ -55,10 +56,10 @@
     { "target": "InsurancePoolVault", "getter": "hasRole(ROLE_SLASHING_MODULE,ResolverSlashingModule)", "equals": true }
   ],
   "blockedReasons": [
-    "Mixed-token resolver exposure lacks independent economic qualification.",
+    "Stable-only collateral source change is not yet built and qualified as a clean source-bound artifact.",
     "Vindication receivables have no funded redemption path.",
-    "Existing Timelock, SEW token, stable token, chain ID, and their runtime identities are not bound to a Monad deployment profile.",
-    "Deployment-runner live assertions, complete role readbacks, and runtime configuration-root generation are not integrated."
+    "Existing Timelock, SEW token, stable token, chain ID, and their runtime identities are not approved and pinned for Monad Testnet.",
+    "Independent review of the policy-matching bundle and Monad-native deployment rehearsal remain pending."
   ],
   "runtimeQualification": {
     "schema": "sew-dr-v3-runtime-qualification.v1",

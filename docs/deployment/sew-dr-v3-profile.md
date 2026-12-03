@@ -75,12 +75,12 @@ broadcast path, and no Monad candidate has been observed.
 The profile is not approved for real-value use or deployment rehearsal until
 the following are resolved and independently reviewed:
 
-- **Mixed-token exposure:** the current staking code values SEW at a fixed
-  `$1` assumption with a haircut and permits mixed stable/SEW bonds. That
-  valuation and loss allocation have not been independently qualified for the
-  target token or market conditions. The profile blocks activation until a
-  reviewed valuation and liquidation policy is chosen; test fixtures do not
-  establish economic security.
+- **Collateral policy:** Monad Testnet DR v3 selects 100% approved stablecoin
+  and 0% SEW collateral. The stable-only constructor mode is implemented in
+  source but awaits source-bound artifact rebuild and independent review. The
+  existing 80/20 mixed-collateral mode remains available to deployments that
+  explicitly select it; it is not accepted for this profile. Test fixtures do
+  not establish stablecoin solvency or issuer behavior.
 - **Vindication receivable:** vindication accounting is a non-redeemable
   receivable. There is no identified treasury source or funded redemption
   path. Do not count it as withdrawable or custody-backed stake.

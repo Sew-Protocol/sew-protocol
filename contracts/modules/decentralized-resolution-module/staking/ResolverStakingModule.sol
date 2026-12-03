@@ -19,17 +19,17 @@ interface IERC20Burnable {
 
 /**
  * @title ResolverStakingModule
- * @notice Real staking implementation for DR v3 with mixed stable/SEW bonds
+ * @notice Real staking implementation for DR v3 with immutable collateral policy
  * @dev Key Features:
  *      - ERC20 stablecoin staking (primary)
  *      - SEW token staking (custody, non-transferable while bonded)
- *      - Mix enforcement: 80% stable minimum, 20% SEW maximum (50% haircut)
+ *      - Optional stable-only collateral policy for restricted deployments
  *      - Unbonding delays: 14 days (resolvers), 21 days (seniors)
  *      - Delegation coverage: M=3 multiplier, U=50% utilization
  *      - Coverage accounting: reservedCoverage <= availableCoverage
  *
  * Security Properties:
- *      1. Mix constraints always hold (80/20 rule)
+ *      1. The selected immutable mix policy always holds
  *      2. Reserved coverage never exceeds available coverage
  *      3. Withdrawals cannot bypass freeze/unbond delays
  *      4. Senior coverage only exposed after resolver exhausted
@@ -87,9 +87,10 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
     uint256 public constant PRECISION = 1e18;
     uint256 public constant BASIS_POINTS = 10000;
 
-    // Mix enforcement (from BondValuationLibrary)
-    uint256 public constant MIN_STABLE_BPS = 8000; // 80%
-    uint256 public constant MAX_SEW_BPS = 2000; // 20%
+    // Mix policy is immutable per deployment.
+    uint256 public immutable MIN_STABLE_BPS;
+    uint256 public immutable MAX_SEW_BPS;
+    bool public immutable stableOnlyCollateral;
 
     // Unbonding delays
     uint256 public constant RESOLVER_UNBOND_DELAY = 14 days;
@@ -208,7 +209,7 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
 
     // ============ Initialization ============
 
-    constructor(address initialOwner, address _stableToken, address _sewToken) {
+    constructor(address initialOwner, address _stableToken, address _sewToken, bool _stableOnlyCollateral) {
         if (_stableToken == address(0)) revert ZeroAddress('stableToken');
         if (_sewToken == address(0)) revert ZeroAddress('sewToken');
 
@@ -218,6 +219,9 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
 
         stableToken = IERC20(_stableToken);
         sewToken = IERC20(_sewToken);
+        stableOnlyCollateral = _stableOnlyCollateral;
+        MIN_STABLE_BPS = _stableOnlyCollateral ? BASIS_POINTS : 8000;
+        MAX_SEW_BPS = _stableOnlyCollateral ? 0 : 2000;
 
         paused = false;
 
@@ -257,10 +261,11 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
     }
 
     /**
-     * @notice Deposit bond (stable + SEW mix)
+     * @notice Deposit a resolver bond under this deployment's collateral policy
      * @param stableAmount Amount of stablecoin to deposit
      * @param sewAmount Amount of SEW to deposit
-     * @dev Enforces 80/20 mix rule with 50% SEW haircut
+     * @dev Stable-only deployments reject nonzero SEW; mixed deployments retain
+     *      the existing 80/20 rule with a 50% SEW haircut.
      */
     function stakeWithMix(uint256 stableAmount, uint256 sewAmount) public nonReentrant {
         if (paused) revert ContractPaused();
@@ -273,7 +278,7 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
         uint256 newStableTotal = bond.stableAmount + stableAmount;
         uint256 newSewTotal = bond.sewAmount + sewAmount;
 
-        // Check mix enforcement (80% stable, 20% SEW with 50% haircut)
+        // Check the resulting composition and effective bond.
         (bool valid, uint256 stablePct, uint256 sewPct) = BondValuationLibrary.checkBondMix(
             newStableTotal,
             newSewTotal,
@@ -282,6 +287,9 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
             STABLE_DECIMALS,
             SEW_DECIMALS
         );
+        if (stableOnlyCollateral && newSewTotal != 0) {
+            revert InvalidBondMix(stablePct, sewPct);
+        }
         if (!valid) revert InvalidBondMix(stablePct, sewPct);
 
         // Calculate effective bond value
@@ -367,6 +375,10 @@ contract ResolverStakingModule is IStakingModule, AccessControl, ReentrancyGuard
         // Calculate remaining bond after unbond
         uint256 remainingStable = bond.stableAmount - stableAmount;
         uint256 remainingSew = bond.sewAmount - sewAmount;
+
+        if (stableOnlyCollateral && remainingSew != 0) {
+            revert RemainingBondInvalidMix(0, 0);
+        }
 
         // If not withdrawing everything, check mix is still valid
         if (remainingStable > 0 || remainingSew > 0) {

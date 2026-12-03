@@ -38,6 +38,11 @@ async function main() {
   const chainId = Number(network.chainId);
 
   const deployerPk = requireEnv('DEPLOYER_PRIVATE_KEY');
+  const stableOnlyValue = requireEnv('STABLE_ONLY_COLLATERAL').toLowerCase();
+  if (stableOnlyValue !== 'true' && stableOnlyValue !== 'false') {
+    throw new Error('STABLE_ONLY_COLLATERAL must be exactly true or false');
+  }
+  const stableOnlyCollateral = stableOnlyValue === 'true';
   const deployer = new ethers.Wallet(deployerPk, provider);
   const deployerAddr = await deployer.getAddress();
 
@@ -108,7 +113,7 @@ async function main() {
   const stakingAddr = await deployOrGet(
     'ResolverStakingModule',
     await hreEthers.getContractFactory('ResolverStakingModule', deployer),
-    [deployerAddr, stableToken, sewTokenAddr],
+    [deployerAddr, stableToken, sewTokenAddr, stableOnlyCollateral],
   );
 
   // ── 3. ResolverSlashingModule ───────────────────────────────────────────

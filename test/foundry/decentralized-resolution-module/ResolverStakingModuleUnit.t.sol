@@ -37,7 +37,7 @@ contract ResolverStakingModuleUnitTest is Test {
     function setUp() public {
         stable = new MockStable();
         sew = new MockSEW();
-        staking = new ResolverStakingModule(admin, address(stable), address(sew));
+        staking = new ResolverStakingModule(admin, address(stable), address(sew), true);
         // grant admin the ROLE_TIMELOCK needed for pause / setResolverTier
         bytes32 timelockRole = staking.ROLE_TIMELOCK();
         vm.prank(admin);

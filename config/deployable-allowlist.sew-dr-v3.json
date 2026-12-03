@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "packageName": "@sew/deployables",
-  "bundleVersion": "0.3.2",
+  "bundleVersion": "0.3.3",
   "buildArtifactSource": "forge",
   "buildProfile": "sew-dr-v3",
   "entries": [

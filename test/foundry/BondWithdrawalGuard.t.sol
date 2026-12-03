@@ -23,7 +23,7 @@ contract BondWithdrawalGuardTest is Test {
         sewToken = new ERC20Mock("SEW", "SEW", admin, 1000000 ether);
         insurance = new InsurancePoolVault(address(stableToken), admin);
         
-        staking = new ResolverStakingModule(admin, address(stableToken), address(sewToken));
+        staking = new ResolverStakingModule(admin, address(stableToken), address(sewToken), false);
         slashing = new ResolverSlashingModule(admin, address(staking), address(insurance), address(stableToken));
         
         // Grant roles for setup
@@ -48,7 +48,7 @@ contract BondWithdrawalGuardTest is Test {
         stableToken.approve(address(staking), 1000 ether);
         sewToken.approve(address(staking), 1000 ether);
         // Note: depositStakeWithMix doesn't exist, using depositStake directly
-        staking.stakeWithMix(500 ether, 500 ether);
+        staking.stakeWithMix(1000 ether, 0);
         vm.stopPrank();
     }
 

@@ -63,7 +63,7 @@ contract SlashingModuleInvariantsTest is Test {
         sewToken = new MockSEW();
 
         // Deploy staking module
-        stakingModule = new ResolverStakingModule(admin, address(stableToken), address(sewToken));
+        stakingModule = new ResolverStakingModule(admin, address(stableToken), address(sewToken), true);
 
         // Deploy insurance vault
         insurancePool = new InsurancePoolVault(admin, address(stableToken));

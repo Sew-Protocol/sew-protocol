@@ -10,6 +10,22 @@ realized-slash accounting correction is in the newer DR v3 candidate branch.
 
 ## Mixed stablecoin and SEW bond
 
+For the Monad Testnet DR v3 candidate, the selected policy is stablecoin-only
+collateral. `ResolverStakingModule` now accepts an immutable constructor flag:
+when enabled, any nonzero SEW balance in a bond causes a revert and the module
+reports a 100% stable / 0% SEW limit. Deployments that set the flag to false
+retain the existing 80/20 mixed-bond behavior. The testnet deployment profile
+must set it to true; the flag cannot be changed after deployment.
+
+The stable-only setting removes the fixed-SEW-price and SEW-haircut assumptions
+from resolver collateral valuation, but it does not remove stablecoin depeg,
+pause, blacklist, or issuer-admin risks. It also does not make the candidate
+eligible until the new constructor is present in the source-bound artifact and
+the deployment observer confirms the flag and both policy getters. The
+4-times effective-bond exposure ceiling and $2,000 per L0 case ceiling are
+retained only as Monad Testnet rehearsal limits; they are not production risk
+acceptance.
+
 `ResolverStakingModule.stakeWithMix` values stablecoin at par and SEW at a
 fixed `$1`, then applies a 50% SEW haircut. The accepted composition requires
 at least 80% stable value and at most 20% haircut-adjusted SEW value. The price
@@ -93,6 +109,6 @@ liability but must not be described as restored stake or a redeemable claim.
 
 The local DR v3 rehearsal proves deployment wiring and role handoff only. It
 does not qualify these economics. Keep DR v3 deployment blocked until this
-analysis is accepted against an explicit policy, the funded receivable path is
-implemented and tested, and independent review accepts the exact source and
-artifact candidate.
+analysis is qualified against the selected stable-only testnet policy, the
+funded receivable path is implemented and tested, and independent review
+accepts the exact source and artifact candidate.

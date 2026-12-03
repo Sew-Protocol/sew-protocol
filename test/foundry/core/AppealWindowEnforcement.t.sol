@@ -344,7 +344,7 @@ contract AppealWindowEnforcementTest is Test {
     function test_stakingAssignmentNormalizesSixDecimalStableExposureAndUnlocksAtFinality() public {
         AppealTestUSDC stakeToken = new AppealTestUSDC();
         ERC20Mock sew = new ERC20Mock('Stake SEW', 'sSEW', address(this), 0);
-        ResolverStakingModule staking = new ResolverStakingModule(address(this), address(stakeToken), address(sew));
+        ResolverStakingModule staking = new ResolverStakingModule(address(this), address(stakeToken), address(sew), false);
         staking.grantRole(staking.ROLE_TIMELOCK(), address(this));
         staking.grantRole(staking.ROLE_RESOLUTION_MODULE(), address(resolutionModule));
         staking.setResolutionModule(address(resolutionModule));
@@ -424,7 +424,7 @@ contract AppealWindowEnforcementTest is Test {
     function test_timeoutReplacementTransfersTheActiveStakeLock() public {
         AppealTestUSDC stakeToken = new AppealTestUSDC();
         ERC20Mock sew = new ERC20Mock('Stake SEW', 'sSEW', address(this), 0);
-        ResolverStakingModule staking = new ResolverStakingModule(address(this), address(stakeToken), address(sew));
+        ResolverStakingModule staking = new ResolverStakingModule(address(this), address(stakeToken), address(sew), false);
         staking.grantRole(staking.ROLE_TIMELOCK(), address(this));
         staking.grantRole(staking.ROLE_RESOLUTION_MODULE(), address(resolutionModule));
         staking.setResolutionModule(address(resolutionModule));

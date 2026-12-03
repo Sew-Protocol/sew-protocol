@@ -36,7 +36,7 @@ contract MockSEW is ERC20 {
  * @title StakingModuleInvariantsTest
  * @notice Comprehensive invariant tests for ResolverStakingModule
  * @dev Tests critical properties:
- *      1. Mix constraints always hold (80% stable, 20% SEW)
+ *      1. Resolver bonds are stablecoin-only
  *      2. Reserved coverage <= available coverage
  *      3. Withdrawals cannot bypass freeze/unbond delays
  *      4. Senior only exposed after resolver exhausted
@@ -67,7 +67,7 @@ contract StakingModuleInvariantsTest is Test {
         sewToken = new MockSEW();
 
         // Deploy staking module directly (immutable)
-        stakingModule = new ResolverStakingModule(admin, address(stableToken), address(sewToken));
+        stakingModule = new ResolverStakingModule(admin, address(stableToken), address(sewToken), true);
 
         // Setup roles
         vm.startPrank(admin);
@@ -115,19 +115,37 @@ contract StakingModuleInvariantsTest is Test {
         sewToken.approve(address(stakingModule), type(uint256).max);
     }
 
-    // ============ Invariant 1: Mix Constraints Always Hold ============
+    // ============ Invariant 1: Stable-Only Collateral ============
+
+    function test_StableOnlyPolicyIsPinnedAtConstruction() public view {
+        assertTrue(stakingModule.stableOnlyCollateral(), 'stable-only mode should be enabled');
+        assertEq(stakingModule.MIN_STABLE_BPS(), 10000, 'stable minimum should be 100%');
+        assertEq(stakingModule.MAX_SEW_BPS(), 0, 'SEW maximum should be 0%');
+    }
 
     /**
-     * @notice CRITICAL INVARIANT: All bonds must satisfy 80/20 mix rule
+     * @notice CRITICAL INVARIANT: The staking module rejects any SEW collateral
      */
     function testFuzz_MixConstraintsAlwaysHold(uint256 stableAmount, uint256 sewAmount) public {
         // Bound inputs
         stableAmount = bound(stableAmount, 1000e6, MAX_STABLE);
         sewAmount = bound(sewAmount, 0, MAX_SEW);
 
+        if (sewAmount > 0) {
+            (, uint256 stablePct, uint256 sewPct) = BondValuationLibrary.checkBondMix(
+                stableAmount, sewAmount, PRECISION, 5000, 6, 18
+            );
+            vm.prank(resolver1);
+            vm.expectRevert(abi.encodeWithSelector(
+                ResolverStakingModule.InvalidBondMix.selector, stablePct, sewPct
+            ));
+            stakingModule.stakeWithMix(stableAmount, sewAmount);
+            return;
+        }
+
         // Try to stake
         vm.prank(resolver1);
-        try stakingModule.stakeWithMix(stableAmount, sewAmount) {
+        try stakingModule.stakeWithMix(stableAmount, 0) {
             // If stake succeeded, mix must be valid
             (
                 uint256 bondStable,
@@ -137,11 +155,11 @@ contract StakingModuleInvariantsTest is Test {
                 uint256 sewPct
             ) = stakingModule.getBondComposition(resolver1);
 
-            // INVARIANT: Stable >= 80%
-            assertGe(stablePct, 8000, 'Stable < 80%');
+            // INVARIANT: All collateral is stablecoin.
+            assertEq(stablePct, 10000, 'Stable collateral is not 100%');
 
-            // INVARIANT: SEW <= 20%
-            assertLe(sewPct, 2000, 'SEW > 20%');
+            assertEq(bondSew, 0, 'SEW collateral was accepted');
+            assertEq(sewPct, 0, 'SEW share is nonzero');
 
             // INVARIANT: Percentages sum to 100%
             assertEq(stablePct + sewPct, BASIS_POINTS, "Percentages don't sum to 100%");
@@ -174,12 +192,10 @@ contract StakingModuleInvariantsTest is Test {
      * @notice INVARIANT: Cannot stake if mix would become invalid
      */
     function testFuzz_CannotStakeInvalidMix(uint256 stableAmount, uint256 sewAmount) public {
-        // Bound inputs to create invalid mix (too much SEW)
-        stableAmount = bound(stableAmount, 100e6, 1000e6); // Small stable
-        sewAmount = bound(sewAmount, 10000e18, MAX_SEW); // Large SEW
+        stableAmount = bound(stableAmount, 100e6, 1000e6);
+        sewAmount = bound(sewAmount, 1, MAX_SEW);
 
-        // Check if mix is invalid
-        (bool valid, uint256 stableBps, uint256 sewBps) = BondValuationLibrary.checkBondMix(
+        (, uint256 stableBps, uint256 sewBps) = BondValuationLibrary.checkBondMix(
             stableAmount,
             sewAmount,
             PRECISION,
@@ -188,14 +204,11 @@ contract StakingModuleInvariantsTest is Test {
             18
         );
 
-        if (!valid) {
-            // Should revert with the exact mix percentages
-            vm.prank(resolver1);
-            vm.expectRevert(
-                abi.encodeWithSelector(ResolverStakingModule.InvalidBondMix.selector, stableBps, sewBps)
-            );
-            stakingModule.stakeWithMix(stableAmount, sewAmount);
-        }
+        vm.prank(resolver1);
+        vm.expectRevert(
+            abi.encodeWithSelector(ResolverStakingModule.InvalidBondMix.selector, stableBps, sewBps)
+        );
+        stakingModule.stakeWithMix(stableAmount, sewAmount);
     }
 
     /**
@@ -258,9 +271,9 @@ contract StakingModuleInvariantsTest is Test {
     ) public {
         // Bound inputs
         seniorStable = bound(seniorStable, 20000e6, MAX_STABLE);
-        seniorSew = bound(seniorSew, 0, MAX_SEW / 10);
+        seniorSew = 0;
         juniorStable = bound(juniorStable, 1000e6, 10000e6);
-        juniorSew = bound(juniorSew, 0, MAX_SEW / 100);
+        juniorSew = 0;
 
         // Stake senior
         vm.prank(senior1);
@@ -773,16 +786,16 @@ contract StakingModuleInvariantsTest is Test {
     }
 
     /**
-     * @notice Test SEW haircut (50%)
+     * @notice Resolver staking rejects SEW collateral even though valuation math supports it
      */
     function test_SEWHaircut() public {
-        // Stake 250 USDC + 100 SEW @ $1 with 50% haircut (v3: min $250 for resolver)
-        // Effective = 250 + (100 × 1 × 0.5) = 300 USD (meets 250 USD minimum)
+        // Mixed-token valuation remains a library feature, but is not permitted
+        // by this testnet staking profile.
         vm.prank(resolver1);
+        vm.expectRevert(abi.encodeWithSelector(
+            ResolverStakingModule.InvalidBondMix.selector, 8333, 1667
+        ));
         stakingModule.stakeWithMix(250e6, 100e18);
-
-        (, , uint256 effectiveBond, , ) = stakingModule.getBondComposition(resolver1);
-        assertEq(effectiveBond, 300e18, 'Effective bond wrong (haircut not applied)');
     }
 
     // ============ v3 Minimum Stake Tests ============

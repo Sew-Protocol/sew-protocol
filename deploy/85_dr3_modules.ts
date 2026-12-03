@@ -34,6 +34,11 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
   const deployer = (await getNamedAccounts()).deployer;
   if (!deployer) throw new Error('Named deployer account is not configured');
   const chainConfig = getChainConfig(hre);
+  const stableOnlyValue = (process.env.STABLE_ONLY_COLLATERAL ?? '').toLowerCase();
+  if (stableOnlyValue !== 'true' && stableOnlyValue !== 'false') {
+    throw new Error('STABLE_ONLY_COLLATERAL must be explicitly set to true or false for DR v3 deployment');
+  }
+  const stableOnlyCollateral = stableOnlyValue === 'true';
 
   const stableToken = USDC[chainConfig.chainId] ?? process.env.STABLE_TOKEN_ADDRESS;
   if (!stableToken) {
@@ -96,7 +101,7 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
   const stakingDeploy = await deploy('ResolverStakingModule', {
     contract: 'ResolverStakingModule',
     from: deployer,
-    args: [deployer, stableToken, sewTokenAddr],
+    args: [deployer, stableToken, sewTokenAddr, stableOnlyCollateral],
     log: true,
   });
 
@@ -109,7 +114,7 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
         address: stakingDeploy.address,
         txHash: stakingDeploy.transactionHash ?? stakingDeploy.receipt.transactionHash,
         blockNumber: stakingDeploy.receipt.blockNumber,
-        constructorArgs: [deployer, stableToken, sewTokenAddr],
+        constructorArgs: [deployer, stableToken, sewTokenAddr, stableOnlyCollateral],
         tags: ['dr3', 'staking'],
       });
     }
