@@ -2,7 +2,7 @@
 
 **Profile:** `sew-dr-v3`
 
-**Artifact package:** `@sew/deployables@0.3.1` (candidate)
+**Artifact package:** `@sew/deployables@0.3.2` (candidate)
 **Target:** Monad Testnet, chain ID 10143
 **Status:** prepared artifact profile; **deployment blocked and non-executable**
 
@@ -63,9 +63,12 @@ marking the profile active:
    vault snapshots, token identities, and disabled capabilities. Hash the full
    runtime configuration and retain the canonical receipts before activation.
 
-This sequence is specification only. The deployment runner does not yet
-consume this profile, execute these live assertions, or generate its runtime
-configuration root.
+This sequence is not yet a broadcast gate. A read-only configuration observer
+has been committed in the companion `protocol-deployments` workspace
+(`257a187ae2d9a4e44208092de3d24108c1b4d868`); it verifies live deployed state
+and emits a source- and block-bound root. It has only been rehearsed against
+local Anvil so far. The observer is not yet merged into the deployment
+broadcast path, and no Monad candidate has been observed.
 
 ## Economic and security blockers
 

@@ -65,8 +65,10 @@ senior coverage can supply. The slash event now records the realized waterfall
 amount, and vindication credits are bounded to that amount. The regression
 `test_reversalVindicationReceivableUsesRealizedWaterfallAmount` covers a
 resolver whose other assignment locks most of its bond. This code correction
-does not fund the resulting receivable. The candidate artifact version is
-0.3.1; its new root still requires clean export and independent qualification.
+does not fund the resulting receivable. The prior candidate artifact version
+was 0.3.1. The immutable incentive-module binding changes deployable runtime;
+the current candidate must be re-exported as 0.3.2 and independently
+qualified against its new root.
 
 Before enabling reversal slashing, define and implement:
 
