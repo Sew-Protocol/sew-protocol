@@ -201,12 +201,15 @@ caller is registered with a shared module.
   that profile. Sew Core's existing qualification does not substitute for these
   gates.
 
-**Remaining acceptance gap:** current tests cover cross-escrow spoofing with a
-registered test-contract stand-in and bond-ledger behavior in differential
-stacks. I did not find a single adversarial regression with two separately
-deployed escrow vaults sharing the same DRM and BondLedger. Add that test before
-calling the P0-A acceptance evidence complete. Independent security review of
-the exact source revision and artifact root also remains pending.
+**Multi-escrow regression added:** commit
+`4b96e09bb6d7f3695ca83e09e79aa1b74fa24b44` adds an adversarial regression with
+two independently deployed, registered escrow vaults sharing one DRM and one
+BondLedger. It uses overlapping workflow IDs and checks spoofed category
+updates, escalation, decisions, finalization, bond posting, and bond forfeiture;
+the legitimate second escrow can still open its appeal bond. The full
+`AppealObligationContinuityTest` suite passed 23/23 locally on that commit.
+Source-bound hosted CI and artifact export for this new revision are pending,
+as is independent security review of its exact source revision and bundle root.
 
 ### Finality → bond → slashing lifecycle review (2026-11-27)
 
@@ -236,24 +239,21 @@ The current transition sequence is:
    the slash in the resolver's favor. Rejected appeals leave a pending slash
    eligible for execution after the contest window.
 
-The state machine has atomic decision-to-bond settlement and finalization-to-
-cleanup, but the review found a DR v3 liveness defect at the reversal-slash
-boundary: `recordResolution` calls `slashForReversal` whenever a later decision
-changes the prior outcome, while `ResolverSlashingModule.slashForReversal`
-reverts when `reversalSlashBps == 0` (the default). With the slashing module
-wired in and reversal slashing disabled, a valid changed decision therefore
-reverts atomically, including its appeal-bond settlement. Fix this by making
-the DRM skip the slash call when the configured penalty is zero, or by making
-the module return a no-op result for the disabled policy; add an integration
-test proving the changed decision and bond disposition succeed at zero bps.
+The state machine has atomic decision-to-bond settlement and
+finalization-to-cleanup. At the candidate source revision, a zero
+`reversalSlashBps` returns a documented no-op slash result; the DRM ignores the
+returned slash ID, and bond disposition is derived from committed round
+decisions. The slashing contract is excluded from the Full Appeal profile. The
+DR v3 local deployment profile now additionally fails its runtime observer if
+reversal slashing is enabled while vindication receivables lack funded
+redemption. This does not qualify the enabled slashing lifecycle end to end.
 
 Separate DR v3 gates remain: the vindication receivable has no funded
 redemption path and must not count as stake or withdrawable collateral;
 mixed-token exposure is unsupported. If reversal slashing is enabled, immediate
 slashes make that receivable path operationally relevant when a later round
-vindicates a resolver. Keep DR v3 economic reliance blocked until the liveness
-defect, funding policy, mixed-token policy, and independent qualification are
-resolved.
+vindicates a resolver. Keep DR v3 economic reliance blocked until the funding
+policy, mixed-token policy, and independent qualification are resolved.
 
 ### Profile-specific follow-up gates
 
