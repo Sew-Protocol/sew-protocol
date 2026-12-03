@@ -9,6 +9,7 @@
  *   DEPLOYER_PRIVATE_KEY  — must have EscrowVault.DEFAULT_ADMIN_ROLE or ROLE_ADMIN_CONTRACT
  *   STABLE_TOKEN_ADDRESS  — USDC (or mock stable) on the target chain
  *                           (defaults to Base Sepolia USDC if not set)
+ *   STABLE_ONLY_COLLATERAL — required boolean; true for the restricted DR v3 policy
  *
  * Deployments are read from hardhat-deploy artefacts so you can also call this
  * after running `pnpm hardhat deploy --tags dr3` to just do the swap step.
