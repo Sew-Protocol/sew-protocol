@@ -45,6 +45,52 @@ contract AppealObligationContinuityTest is AppealWindowEnforcementTest {
         escrow.releaseAsDisputeResolver(workflowId, bytes32("obligation-continuity"));
     }
 
+    function _deployAndRegisterSecondEscrow(
+        ResolverIncentiveModuleV2BondLedger facade
+    ) internal returns (EscrowVault secondEscrow) {
+        secondEscrow = new EscrowVault(ESCROW_FEE, feeAddress, address(moduleManagement));
+        secondEscrow.grantRole(secondEscrow.ROLE_ADMIN_CONTRACT(), address(this));
+        secondEscrow.grantRole(secondEscrow.ROLE_ADMIN_CONTRACT(), address(adminContract));
+        secondEscrow.grantRole(secondEscrow.ROLE_TIMELOCK(), address(this));
+        secondEscrow.grantRole(secondEscrow.ROLE_TIMELOCK(), timelock);
+        secondEscrow.setCreationPolicy(address(creationPolicy));
+        secondEscrow.setBondCollector(address(bondCollector));
+
+        moduleManagement.registerEscrowContract(address(secondEscrow));
+        bondCollector.registerEscrowContract(address(secondEscrow));
+        resolutionModule.registerEscrowContract(address(secondEscrow));
+        facade.registerEscrowContract(address(secondEscrow));
+
+        adminContract.queueResolutionModule(address(secondEscrow), address(resolutionModule));
+        vm.warp(block.timestamp + 7 days + 1);
+        adminContract.activateResolutionModule(address(secondEscrow));
+    }
+
+    function _createEscrowOn(EscrowVault target) internal returns (uint256 workflowId) {
+        vm.startPrank(buyer);
+        token.approve(address(target), ESCROW_AMOUNT);
+        workflowId = target.createEscrow(
+            address(token),
+            seller,
+            ESCROW_AMOUNT,
+            EscrowSettings({
+                customResolver: address(0),
+                releaseAddress: address(0),
+                yieldPreset: YieldPreset.OFF,
+                autoReleaseTime: 0,
+                autoCancelTime: 0
+            })
+        );
+        vm.stopPrank();
+    }
+
+    function _raiseDisputeOn(EscrowVault target, uint256 workflowId) internal {
+        vm.prank(address(target));
+        resolutionModule.setEscrowCategory(workflowId, address(target), keccak256("TEST_CATEGORY"));
+        vm.prank(buyer);
+        target.raiseDispute(workflowId);
+    }
+
     function test_creationSnapshotKeepsBondDispositionOnOriginalIncentiveModule() public {
         _configureAppealCost(true);
         (BondLedger ledger, ResolverIncentiveModuleV2BondLedger snapshottedModule) = _deployBondLedgerFacade();
@@ -119,5 +165,99 @@ contract AppealObligationContinuityTest is AppealWindowEnforcementTest {
 
         // This ruling is valid despite no bond position having been opened.
         _decideRound(workflowId);
+    }
+
+    function test_twoRegisteredEscrowsCannotMutateEachOthersSharedDrmAndBondLedgerState() public {
+        _configureAppealCost(true);
+        (BondLedger ledger, ResolverIncentiveModuleV2BondLedger facade) = _deployBondLedgerFacade();
+        vm.prank(timelock);
+        resolutionModule.setIncentiveModule(address(facade));
+
+        EscrowVault secondEscrow = _deployAndRegisterSecondEscrow(facade);
+        uint256 escrowAWorkflow = createEscrow();
+        uint256 escrowBWorkflow = _createEscrowOn(secondEscrow);
+        assertEq(escrowAWorkflow, escrowBWorkflow, "workflow ids should overlap across vaults");
+
+        _raiseDisputeOn(escrow, escrowAWorkflow);
+        _raiseDisputeOn(secondEscrow, escrowBWorkflow);
+
+        (address resolverB,) = resolutionModule.getDisputeResolver(
+            escrowBWorkflow, address(secondEscrow), ""
+        );
+        bytes memory escrowDataB = abi.encode(address(token), buyer, seller, ESCROW_AMOUNT, address(0));
+
+        // A registered escrow cannot spoof B when changing B's category, appeal
+        // round, or resolver decision. Each revert must leave B's workflow intact.
+        vm.expectRevert();
+        vm.prank(address(escrow));
+        resolutionModule.setEscrowCategory(escrowBWorkflow, address(secondEscrow), keccak256("SPOOFED"));
+
+        vm.expectRevert();
+        vm.prank(address(escrow));
+        resolutionModule.executeEscalation(escrowBWorkflow, address(secondEscrow), escrowDataB);
+
+        vm.expectRevert();
+        vm.prank(address(escrow));
+        resolutionModule.recordResolution(
+            escrowBWorkflow,
+            address(secondEscrow),
+            resolverB,
+            ResolutionOutcome.RELEASE,
+            1
+        );
+
+        vm.expectRevert();
+        vm.prank(address(escrow));
+        resolutionModule.finalizeDispute(escrowBWorkflow, address(secondEscrow));
+
+        assertEq(resolutionModule.escrowCategory(address(secondEscrow), escrowBWorkflow), keccak256("TEST_CATEGORY"));
+        (address resolverBAfter,) = resolutionModule.getDisputeResolver(
+            escrowBWorkflow, address(secondEscrow), ""
+        );
+        assertEq(resolverBAfter, resolverB);
+
+        // B can still decide and post its own appeal bond. A cannot use the
+        // shared incentive adapter to create a bond position attributed to B.
+        vm.prank(resolverB);
+        secondEscrow.releaseAsDisputeResolver(escrowBWorkflow, bytes32("round-zero"));
+        uint256 bondAmount;
+        (bondAmount,) = resolutionModule.getRequiredAppealBond(
+            escrowBWorkflow,
+            address(secondEscrow),
+            0,
+            escrowDataB
+        );
+        vm.prank(buyer);
+        token.approve(address(secondEscrow), bondAmount);
+        vm.prank(buyer);
+        secondEscrow.escalateDispute(escrowBWorkflow);
+
+        uint8 bondRound = 1;
+        bytes32 bondIdB = keccak256(abi.encode(address(secondEscrow), escrowBWorkflow, bondRound));
+        assertTrue(ledger.hasBond(bondIdB));
+        assertEq(ledger.pendingBondsByOperator(address(facade)), 1);
+
+        vm.expectRevert();
+        vm.prank(address(escrow));
+        facade.forfeitAppealBondLedger(escrowBWorkflow, address(secondEscrow), bondRound, "spoofed disposition");
+
+        vm.expectRevert();
+        vm.prank(address(escrow));
+        facade.recordAppealBond(
+            escrowBWorkflow,
+            address(secondEscrow),
+            buyer,
+            buyer,
+            bondAmount,
+            address(token),
+            bondRound
+        );
+
+        assertEq(ledger.pendingBondsByOperator(address(facade)), 1);
+        assertEq(ledger.getBond(bondIdB).principal, bondAmount);
+        (, uint8 currentRound,) = resolutionModule.getAppealDeadlineAndRound(
+            escrowBWorkflow, address(secondEscrow)
+        );
+        assertEq(currentRound, 1);
     }
 }
