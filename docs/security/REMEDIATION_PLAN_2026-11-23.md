@@ -391,7 +391,7 @@ new exact source/artifact candidate remain pending.
 |---|---|
 | SR-01 — incentive rotation before dispute opening | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
 | SR-02 — zero-cost appeal bond settlement | Code-remediated in `527032613b4670818ab22a732270d0466a1c0237`; targeted regression passes. |
-| SR-03 — incentive-side resolution-module rotation | Code-remediated in `be0695353de44e3aa47ae86bdd0fdf2d7fc0336b`; rotation is blocked while the DRM reports active disputes and tested after terminal closure. |
+| SR-03 — incentive-side resolution-module rotation | Extended and code-remediated in `0ead6f75af66992bbb268348a7bb3e032e2ae1de`; the initial DRM binding is now immutable because undisputed escrows can retain the incentive module snapshot. Focused lifecycle and appeal-bond suites pass. |
 | SR-04 — BondLedger inherited role removal paths | Code-remediated in `97a3ea689741ec82e1bbe7ad5562b7ded904b625`: generic `revokeRole` and operator `renounceRole` reject removal while the operator has pending positions. BondLedger suite passes 27/27; the two previously failing DR v1 fuzz regressions pass at 256 runs each. Source-bound CI is running; the local full-suite attempt was stopped after 14 minutes with compilation still reporting 101 files. |
 | SR-05 — escrow deregistration with outstanding obligations | Code-remediated in `779f3fc0ac2ff077a60885588622a0a7e31cf039`: append-only per-escrow active-dispute accounting blocks deregistration in both DRM and incentive registries until terminal callbacks complete, while unrelated escrows remain removable. Lifecycle suite passes 23/23; unregister-specific suite passes 3/3, including fail-closed behavior when the DRM count is unavailable. Source-bound CI is pending. |
 | SR-06 — capability and configuration-root enforcement | Partially remediated in `415b59a37418d90b4b5c0a0e5824413af737b3ea`: capability metadata requires a root over all selectable configs, runtime code hashes, authorities, and escrow snapshots, with invalidation events. The current 20-artifact candidate passed the deployables gate at bundle root `52c9752315c41787b84ee4dfc2c80db9a5bf33873d87f68c9c459a8921585212`. Deployment-runner live assertions and root generation remain pending. |
@@ -454,6 +454,22 @@ SR-01 creation-snapshot rotation case and the SR-02 zero-cost appeal case.
 rotation rejection during an active dispute and rotation after terminal
 closure. These are focused local results; they do not replace full-suite CI,
 independent review, deployment-runner qualification, or Monad rehearsal.
+
+**SR-03 continuity correction (2026-12-03):** The earlier active-dispute
+counter guard did not cover escrows that had snapshotted an incentive module
+but had not opened a dispute. Such an escrow could open a dispute later, after
+the incentive module's `resolutionModule` had been changed. Commit
+`0ead6f75af66992bbb268348a7bb3e032e2ae1de` makes the first timelock assignment
+permanent; repeating the same assignment is an idempotent no-op. A replacement
+requires a new incentive module so existing snapshots retain their original
+DRM authority. The regression now rejects rotation before dispute opening and
+after terminal closure, and verifies that the original snapshotted module still
+opens the dispute. `forge build` of the modified contracts and two test files
+compiled successfully. Focused runs passed: `IncentiveModuleRotationLifecycleTest`
+23/23, `BondBehaviourCorrectionTest` 15/15, and
+`AppealObligationContinuityTest` 22/22 (60 total, 0 failed, 0 skipped). This
+is local evidence only; full-suite CI, a fresh deployables export and bundle
+root, independent review, and Monad rehearsal remain pending.
 
 **Separate DR v3 profile preparation (2026-12-01):** Added a dedicated 23-artifact
 Monad Testnet profile that extends Full Appeal with the staking, slashing, and
