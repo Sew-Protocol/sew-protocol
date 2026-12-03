@@ -30,23 +30,29 @@ contract GovForkSim is Test {
     uint256 public FORK_BLOCK;
 
     function setUp() public {
-        // Load configuration from environment
-        RPC_URL = vm.envOr('BASE_RPC_URL', string('https://mainnet.base.org'));
-        FORK_BLOCK = vm.envOr('FORK_BLOCK', uint256(0)); // 0 = latest
-
-        // Fork the network
-        if (FORK_BLOCK > 0) {
-            vm.createSelectFork(RPC_URL, FORK_BLOCK);
-        } else {
-            vm.createSelectFork(RPC_URL);
-        }
-
-        // Load deployed contracts from environment or use placeholders
-        // In a real scenario, these would be loaded from deployment artifacts
+        // Load deployment targets first. The normal repository suite has no
+        // configured Base deployment, so it must not depend on a public RPC.
         address governorAddr = vm.envOr('GOVERNOR_ADDRESS', address(0));
         address timelockAddr = vm.envOr('TIMELOCK_ADDRESS', address(0));
         address tokenAddr = vm.envOr('TOKEN_ADDRESS', address(0));
         address escrowAddr = vm.envOr('ESCROWABLE_ERC20_ADDRESS', address(0));
+
+        // This suite only needs a fork when it is pointed at deployed contracts.
+        // Without target addresses, each integration test is explicitly skipped.
+        bool hasForkTargets = governorAddr != address(0) || timelockAddr != address(0)
+            || tokenAddr != address(0) || escrowAddr != address(0);
+        if (hasForkTargets) {
+            RPC_URL = vm.envOr('BASE_RPC_URL', string('https://mainnet.base.org'));
+            FORK_BLOCK = vm.envOr('FORK_BLOCK', uint256(0)); // 0 = latest
+
+            if (FORK_BLOCK > 0) {
+                vm.createSelectFork(RPC_URL, FORK_BLOCK);
+            } else {
+                vm.createSelectFork(RPC_URL);
+            }
+        }
+
+        // Attach only after selecting the configured network fork.
 
         if (governorAddr != address(0)) {
             governor = GovGovernor(payable(governorAddr));
@@ -69,7 +75,8 @@ contract GovForkSim is Test {
     function testForkProposalExecution() public {
         // Skip if contracts not deployed
         if (address(governor) == address(0)) {
-            return; // Skip test if governor not deployed
+            vm.skip(true, 'GOVERNOR_ADDRESS is not configured');
+            return;
         }
 
         // Example: Propose setting a parameter
@@ -89,7 +96,8 @@ contract GovForkSim is Test {
             // Impersonate a proposer with enough tokens
             address proposer = vm.envOr('PROPOSER_ADDRESS', address(0));
             if (proposer == address(0)) {
-                return; // Skip test if no proposer configured
+                vm.skip(true, 'PROPOSER_ADDRESS is not configured');
+                return;
             }
 
             vm.startPrank(proposer);
@@ -106,7 +114,8 @@ contract GovForkSim is Test {
 
             vm.stopPrank();
         } else {
-            return; // Skip test if EscrowableERC20 not deployed
+            vm.skip(true, 'ESCROWABLE_ERC20_ADDRESS is not configured');
+            return;
         }
     }
 
@@ -116,14 +125,16 @@ contract GovForkSim is Test {
      */
     function testForkProposalQueue() public {
         if (address(governor) == address(0) || address(timelock) == address(0)) {
-            return; // Skip test if contracts not deployed
+            vm.skip(true, 'GOVERNOR_ADDRESS and TIMELOCK_ADDRESS are required');
+            return;
         }
 
         // Assume proposal already created and voted on
         // In practice, load from proposal artifact
         uint256 existingProposalId = vm.envOr('PROPOSAL_ID', uint256(0));
         if (existingProposalId == 0) {
-            return; // Skip test if no proposal ID provided
+            vm.skip(true, 'PROPOSAL_ID is not configured');
+            return;
         }
 
         proposalId = existingProposalId;
@@ -132,7 +143,8 @@ contract GovForkSim is Test {
         uint8 state = uint8(governor.state(proposalId));
         if (state != 4) {
             // Succeeded
-            return; // Skip test if proposal not in Succeeded state
+            vm.skip(true, 'configured proposal is not in Succeeded state');
+            return;
         }
 
         // Load proposal data (in practice, from JSON artifact)
@@ -164,13 +176,15 @@ contract GovForkSim is Test {
      */
     function testForkProposalExecute() public {
         if (address(governor) == address(0) || address(timelock) == address(0)) {
-            return; // Skip test if contracts not deployed
+            vm.skip(true, 'GOVERNOR_ADDRESS and TIMELOCK_ADDRESS are required');
+            return;
         }
 
         // Assume proposal already queued
         uint256 existingProposalId = vm.envOr('PROPOSAL_ID', uint256(0));
         if (existingProposalId == 0) {
-            return; // Skip test if no proposal ID provided
+            vm.skip(true, 'PROPOSAL_ID is not configured');
+            return;
         }
 
         proposalId = existingProposalId;
@@ -179,7 +193,8 @@ contract GovForkSim is Test {
         uint8 state = uint8(governor.state(proposalId));
         if (state != 5) {
             // Queued
-            return; // Skip test if proposal not in Queued state
+            vm.skip(true, 'configured proposal is not queued');
+            return;
         }
 
         // Check if delay has elapsed
@@ -213,9 +228,10 @@ contract GovForkSim is Test {
      * @notice Test invariants after proposal execution
      * @dev Verify that core invariants still hold
      */
-    function testForkInvariants() public view {
+    function testForkInvariants() public {
         if (address(escrowableERC20) == address(0)) {
-            return; // Skip test if EscrowableERC20 not deployed
+            vm.skip(true, 'ESCROWABLE_ERC20_ADDRESS is not configured');
+            return;
         }
 
         // Invariant 1: Protocol should not be paused unless explicitly paused
@@ -238,9 +254,9 @@ contract GovForkSim is Test {
      *      In practice, Foundry doesn't easily support JSON parsing in Solidity.
      *      Consider using a helper script or Hardhat for this.
      */
-    function testReadProposalArtifact() public pure {
+    function testReadProposalArtifact() public {
         // This would require reading a JSON file, which is not straightforward in Foundry
         // Consider using a Hardhat script or TypeScript helper instead
-        return; // Skip test - JSON parsing not supported in Foundry
+        vm.skip(true, 'proposal JSON artifacts are not loaded by this placeholder suite');
     }
 }
