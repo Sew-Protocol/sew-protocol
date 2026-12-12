@@ -414,86 +414,20 @@ contract SlashingModuleUnitTest is Test {
         );
     }
 
-    function test_slashForReversal_EnabledByGovernance() public {
-        uint256 workflowId = 1;
-        uint8 priorRound = 0;
+    function test_setSlashPercentage_ReversalRequiresFundedRedemption() public {
+        uint256[3] memory prohibitedRates = [uint256(1), 500, BASIS_POINTS];
+
+        for (uint256 i; i < prohibitedRates.length; ++i) {
+            vm.expectRevert(ResolverSlashingModule.ReversalSlashingRequiresFundedRedemption.selector);
+            vm.prank(timelock);
+            slashingModule.setSlashPercentage(ISlashingModule.SlashReason.REVERSAL, prohibitedRates[i]);
+
+            assertEq(slashingModule.getSlashConfig().reversalSlashBps, 0, 'reversal slashing must stay disabled');
+        }
 
         vm.prank(timelock);
-        slashingModule.setSlashPercentage(ISlashingModule.SlashReason.REVERSAL, 500); // 5%
-
-        vm.prank(resolutionModule);
-        uint256 slashId = slashingModule.slashForReversal(workflowId, address(this), resolver1, priorRound);
-
-        assertGt(slashId, 0, 'Should create slash when reversal enabled');
-        ISlashingModule.SlashEvent memory ev = slashingModule.getSlashEvent(slashId);
-        assertEq(uint8(ev.reason), uint8(ISlashingModule.SlashReason.REVERSAL), 'Should be reversal reason');
-        assertEq(uint8(ev.status), uint8(ISlashingModule.SlashStatus.EXECUTED), 'Should execute immediately');
-        assertGt(ev.amount, 0, 'Should slash non-zero amount');
-    }
-
-    function test_reversalVindicationReceivableUsesRealizedWaterfallAmount() public {
-        uint256 workflowId = 1;
-        address escrow = makeAddr('reversal-escrow');
-        (,, uint256 resolverBondUSD,,) = stakingModule.getBondComposition(resolver1);
-        uint256 ownAssignmentLock = 1_000e18;
-        uint256 otherAssignmentLock = resolverBondUSD - ownAssignmentLock;
-
-        vm.prank(timelock);
-        slashingModule.setSlashPercentage(ISlashingModule.SlashReason.REVERSAL, 5000);
-        vm.startPrank(resolutionModule);
-        stakingModule.onResolverAssigned(workflowId, escrow, resolver1, ownAssignmentLock);
-        stakingModule.onResolverAssigned(11, escrow, resolver1, otherAssignmentLock);
-        uint256 slashId = slashingModule.slashForReversal(workflowId, escrow, resolver1, 0);
-        vm.stopPrank();
-
-        ISlashingModule.SlashEvent memory slashEvent = slashingModule.getSlashEvent(slashId);
-        (,, uint256 effectiveBondAfter,,) = stakingModule.getBondComposition(resolver1);
-        uint256 realizedSlashUSD = resolverBondUSD - effectiveBondAfter;
-        assertGt(realizedSlashUSD, 0, 'waterfall should slash the current assignment');
-        assertLt(realizedSlashUSD, resolverBondUSD / 2, 'other assignment locks should cap the realized slash');
-        assertEq(slashEvent.amount, realizedSlashUSD, 'slash event records realized amount');
-
-        uint8[] memory decisions = new uint8[](2);
-        decisions[0] = 1; // RELEASE at the prior round
-        decisions[1] = 2; // Higher round reverses to CANCEL
-        vm.prank(resolutionModule);
-        slashingModule.restoreReversalSlashOnVindication(workflowId, escrow, true, decisions);
-
-        assertEq(
-            stakingModule.vindicationReceivableUSD(resolver1),
-            realizedSlashUSD,
-            'receivable must not exceed the amount actually removed from stake'
-        );
-    }
-
-    function test_reversalVindicationIsScopedByEscrowAndWorkflow() public {
-        address escrowA = makeAddr('escrow-a');
-        address escrowB = makeAddr('escrow-b');
-        uint256 workflowId = 1;
-        uint8 priorRound = 0;
-
-        vm.prank(timelock);
-        slashingModule.setSlashPercentage(ISlashingModule.SlashReason.REVERSAL, 500);
-        vm.prank(resolutionModule);
-        uint256 slashA = slashingModule.slashForReversal(workflowId, escrowA, resolver1, priorRound);
-        vm.prank(resolutionModule);
-        uint256 slashB = slashingModule.slashForReversal(workflowId, escrowB, resolver2, priorRound);
-
-        assertEq(slashingModule.reversalSlashByRound(escrowA, workflowId, priorRound), slashA);
-        assertEq(slashingModule.reversalSlashByRound(escrowB, workflowId, priorRound), slashB);
-
-        uint8[] memory decisions = new uint8[](2);
-        decisions[0] = 1; // RELEASE at prior round
-        decisions[1] = 2; // reversed to CANCEL
-        vm.prank(resolutionModule);
-        slashingModule.restoreReversalSlashOnVindication(workflowId, escrowA, true, decisions);
-
-        ISlashingModule.SlashEvent memory eventA = slashingModule.getSlashEvent(slashA);
-        ISlashingModule.SlashEvent memory eventB = slashingModule.getSlashEvent(slashB);
-        assertEq(uint8(eventA.status), uint8(ISlashingModule.SlashStatus.REVERSED_WITH_CREDIT));
-        assertEq(uint8(eventB.status), uint8(ISlashingModule.SlashStatus.EXECUTED));
-        assertGt(stakingModule.vindicationReceivableUSD(resolver1), 0);
-        assertEq(stakingModule.vindicationReceivableUSD(resolver2), 0);
+        slashingModule.setSlashPercentage(ISlashingModule.SlashReason.REVERSAL, 0);
+        assertEq(slashingModule.getSlashConfig().reversalSlashBps, 0, 'zero rate remains permitted');
     }
 
     // ============ Slash Configuration Tests ============
