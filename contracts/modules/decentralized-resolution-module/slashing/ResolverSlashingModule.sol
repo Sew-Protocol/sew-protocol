@@ -39,6 +39,7 @@ contract ResolverSlashingModule is ISlashingModule, AccessControl, ReentrancyGua
     error AppealAlreadyResolved(uint256 appealId);
     error FraudSlashingNotEnabled();
     error InvalidBps(uint256 bps, uint256 maxBps);
+    error ReversalSlashingRequiresFundedRedemption();
     error CooldownNotPassed(uint256 availableAt, uint256 currentTime);
     error ZeroAmount();
     error SlashNotFound(uint256 slashId);
@@ -59,7 +60,7 @@ contract ResolverSlashingModule is ISlashingModule, AccessControl, ReentrancyGua
     uint256 public constant PENALTY_MISSED_ACCEPT = 25; // 0.25% (25 bps)
     uint256 public constant PENALTY_MISSED_RESOLVE = 200; // 2% (200 bps)
     uint256 public constant PENALTY_REPEAT_RESOLVE = 500; // 5% (500 bps) - repeat missed resolve in same epoch
-    uint256 public constant PENALTY_REVERSAL = 0; // 0 bps initially (use reputation/workload only)
+    uint256 public constant PENALTY_REVERSAL = 0; // Disabled until funded vindication redemption exists.
 
     // Epoch-based slash caps (v3)
     uint256 public constant EPOCH_LENGTH = 7 days;
@@ -1345,6 +1346,12 @@ contract ResolverSlashingModule is ISlashingModule, AccessControl, ReentrancyGua
 
     function setSlashPercentage(SlashReason reason, uint256 bps) external override onlyRole(ROLE_TIMELOCK) {
         if (bps > BASIS_POINTS) revert InvalidBps(bps, BASIS_POINTS);
+        // Vindication currently records an unfunded USD receivable. Keep this
+        // penalty disabled at the contract boundary until a funded, single-use
+        // redemption path is implemented and independently qualified.
+        if (reason == SlashReason.REVERSAL && bps != 0) {
+            revert ReversalSlashingRequiresFundedRedemption();
+        }
 
         uint256 oldBps;
 

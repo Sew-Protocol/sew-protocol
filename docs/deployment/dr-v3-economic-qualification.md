@@ -75,16 +75,22 @@ bonded balances, or provide a redemption function. The receivable is correctly
 excluded from capacity and withdrawals, but remains an unfunded protocol
 liability with no completion path.
 
+The slashing contract enforces this limitation: its Timelock may set the
+reversal rate to zero, but any nonzero value reverts with
+`ReversalSlashingRequiresFundedRedemption`. Deployment readback of zero is
+still required, and the rate cannot be enabled later through governance alone.
+Enabling it requires a new contract implementation with a funded redemption
+path and independent qualification.
+
 The DR v3 candidate branch also closes a related accounting mismatch: a
 reversal slash can request more than the resolver's unlocked assignment and
 senior coverage can supply. The slash event now records the realized waterfall
 amount, and vindication credits are bounded to that amount. The regression
 `test_reversalVindicationReceivableUsesRealizedWaterfallAmount` covers a
 resolver whose other assignment locks most of its bond. This code correction
-does not fund the resulting receivable. The prior candidate artifact version
-was 0.3.1. The immutable incentive-module binding changes deployable runtime;
-the current candidate must be re-exported as 0.3.2 and independently
-qualified against its new root.
+does not fund the resulting receivable. The reviewed 0.3.3 bundle predates the
+Timelock setter guard; export the corrected source as 0.3.4 and independently
+qualify its new root before deployment use.
 
 Before enabling reversal slashing, define and implement:
 

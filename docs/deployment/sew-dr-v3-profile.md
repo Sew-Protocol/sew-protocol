@@ -2,7 +2,7 @@
 
 **Profile:** `sew-dr-v3`
 
-**Artifact package:** `@sew/deployables@0.3.2` (candidate)
+**Artifact package:** `@sew/deployables@0.3.4` (candidate; source guard added, export pending)
 **Target:** Monad Testnet, chain ID 10143
 **Status:** prepared artifact profile; **deployment blocked and non-executable**
 
@@ -83,7 +83,11 @@ the following are resolved and independently reviewed:
   not establish stablecoin solvency or issuer behavior.
 - **Vindication receivable:** vindication accounting is a non-redeemable
   receivable. There is no identified treasury source or funded redemption
-  path. Do not count it as withdrawable or custody-backed stake.
+  path. The slashing contract now rejects every nonzero reversal-slash rate
+  with `ReversalSlashingRequiresFundedRedemption`; a Timelock readback of zero
+  remains required. Re-enabling reversal slashing requires a new contract
+  implementation with a funded redemption path and independent qualification.
+  Do not count the current receivable as withdrawable or custody-backed stake.
 - **Slash and stake lifecycle:** independently qualify assignment locks,
   escalation/replacement, slash appeals, cancellation, vindication, terminal
   unlock, and competing withdrawals across multiple workflows and resolvers.
